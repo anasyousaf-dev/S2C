@@ -1,0 +1,24 @@
+{
+  "name": "admin",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port 5173",
+    "build": "vite build",
+    "check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@s2c/design-tokens": "*",
+    "@s2c/shared": "*",
+    "@tailwindcss/vite": "^4",
+    "@vitejs/plugin-react": "^6",
+    "lucide-react": "1.91.0",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "react-router-dom": "^7",
+    "recharts": "^3",
+    "tailwindcss": "^4",
+    "vite": "^8",
+    "zustand": "^5"
+  }
+}

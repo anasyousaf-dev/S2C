@@ -1,0 +1,215 @@
+main {
+  max-width: 1130px;
+  margin: auto;
+  padding: 24px clamp(12px, 4vw, 40px) 48px;
+}
+header {
+  padding-bottom: 12px;
+}
+.demo {
+  background: var(--tint);
+  color: var(--accent);
+  border-radius: 24px;
+  padding: 6px 12px;
+  font-weight: 600;
+}
+.tracker {
+  display: grid;
+  gap: 20px;
+  grid-template-columns: 1.65fr 1fr;
+  grid-template-areas: 'trip payment' 'trip progress';
+  align-items: start;
+}
+.trip {
+  grid-area: trip;
+  gap: 24px;
+}
+.payment {
+  grid-area: payment;
+  gap: 12px;
+}
+.progress {
+  grid-area: progress;
+  gap: 0;
+}
+.source span,
+.arrival p,
+.rider span,
+.advice,
+summary,
+.event {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.source span svg,
+.arrival svg,
+.rider svg,
+summary svg {
+  color: var(--accent);
+}
+.source {
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 18px;
+}
+.arrival h1 {
+  font-size: clamp(1.7rem, 3vw, 2.4rem);
+  letter-spacing: -0.045em;
+}
+.arrival p {
+  margin-top: 10px;
+  font-size: 0.95rem;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.arrival strong {
+  color: var(--text);
+  letter-spacing: 0;
+}
+.rider span {
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+.payment section {
+  background: var(--navy);
+  color: var(--white);
+  gap: 7px;
+  border: none;
+}
+.payment section > svg {
+  color: var(--mint);
+  margin-bottom: 6px;
+}
+.payment p {
+  color: var(--white);
+  font-size: 0.93rem;
+}
+.payment h2 {
+  font-size: 1.75rem;
+}
+.advice {
+  margin-top: 10px;
+  border-top: 1px solid color-mix(in srgb, var(--white) 24%, transparent);
+  padding-top: 16px;
+  font-size: 0.87rem;
+  align-items: flex-start;
+}
+.advice svg {
+  color: var(--mint);
+}
+details.panel {
+  padding-block: 8px;
+}
+summary {
+  min-height: 44px;
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 0.95rem;
+}
+summary svg:last-child {
+  margin-inline-start: auto;
+}
+details[open] summary svg:last-child {
+  transform: rotate(180deg);
+}
+details form {
+  padding: 12px 0;
+}
+.progress h2 {
+  margin-bottom: 20px;
+}
+.event {
+  align-items: flex-start;
+  gap: 14px;
+  position: relative;
+  padding-bottom: 18px;
+  font-size: 0.94rem;
+}
+.event:last-child {
+  padding: 0;
+}
+.event svg {
+  position: relative;
+  background: var(--surface);
+  color: var(--muted);
+  width: 20px;
+  height: 22px;
+}
+.event:not(:last-child)::before {
+  content: '';
+  width: 2px;
+  position: absolute;
+  left: 9px;
+  top: 18px;
+  bottom: 0;
+  background: var(--border);
+}
+.event[aria-current] svg,
+.event[aria-current] b {
+  color: var(--accent);
+}
+.event p {
+  font-size: 0.82rem;
+  margin-top: 3px;
+}
+footer {
+  color: var(--muted);
+  text-align: center;
+  font-size: 0.85rem;
+  margin-top: 12px;
+}
+@media (max-width: 790px) {
+  main {
+    max-width: 620px;
+    padding-top: 14px;
+  }
+  .tracker {
+    grid-template-columns: 1fr;
+    grid-template-areas: 'trip' 'payment' 'progress';
+    gap: 14px;
+  }
+  .trip {
+    gap: 16px;
+  }
+  .payment section {
+    grid-template-columns: auto 1fr;
+    column-gap: 14px;
+    align-items: center;
+  }
+  .payment section > svg {
+    grid-row: 1/3;
+  }
+  .advice {
+    grid-column: 1/-1;
+  }
+  .payment h2 {
+    font-size: 1.4rem;
+  }
+  .payment section > p {
+    grid-column: 2;
+  }
+  header {
+    padding-bottom: 0;
+  }
+  .source small {
+    display: none;
+  }
+}
+@media (max-width: 410px) {
+  header.row,
+  header .row {
+    gap: 3px;
+  }
+  .demo {
+    font-size: 0.72rem;
+    padding: 6px 8px;
+  }
+  .brand {
+    gap: 6px;
+    font-size: 1.4rem;
+  }
+  .brand img {
+    width: 32px;
+    height: 32px;
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "name": "s2c",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "mobile": "npm start -w mobile",
+    "admin": "npm run dev -w admin",
+    "tracking": "npm run dev -w tracking",
+    "build": "npm run build --workspaces --if-present",
+    "check": "npm run check --workspaces --if-present",
+    "lint": "eslint apps packages tests",
+    "test": "tsx --test tests/*.test.ts",
+    "format": "prettier --write apps/*/src apps/mobile/app packages tests",
+    "doctor": "cd apps/mobile && npx expo-doctor",
+    "mobile:web": "npm exec -w mobile -- expo start --web",
+    "test:browser": "playwright test",
+    "bundle": "npm exec -w mobile -- expo export --platform android --platform ios"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1",
+    "@types/node": "^22",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "eslint": "^10.17.0",
+    "prettier": "^3",
+    "tsx": "^4",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "^8"
+  },
+  "overrides": {
+    "react-native-svg": "15.16.0"
+  }
+}
