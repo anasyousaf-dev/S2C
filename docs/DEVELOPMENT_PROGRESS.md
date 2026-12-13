@@ -43,3 +43,9 @@ This is a functioning local frontend with simulated workflows. Commercial releas
 - [x] Added active trip paging, persistent headers and booking actions, direct step editing, quick filters, compact financial summaries and receipt navigation. No service contract or backend changes.
 - [x] Verified TypeScript, lint, 15 project tests, 10 mobile preview tests, 20 Expo Doctor checks, root workspace build and both native bundle exports. Reviewed Android screenshots in evidence/mobile/refinement.
 - [ ] Repeat on physical devices and iOS, including screen readers, live resizing and production provider maps. See TESTING.md.
+
+### Full app experience pass · 13 December 2026
+
+- [x] Continued the end-to-end seller and rider refinement across first run, trip planning, booking, active delivery, earnings, support and profile. The seller entry now starts from an illustrated city map and pickup/dropoff choices, location selection uses a bottom sheet, service options are explicit cards, and pickup verification stays in a compact collapsible section. Rider tracking uses a clear stop sequence, route actions and a contact sheet for assigned jobs. No production service, backend or admin/tracking web code was changed.
+- [x] Fixed a raw whitespace text node in the tracking contact sheet. TypeScript, lint, both Vite builds, Android/iOS Expo bundle export and all 15 project tests passed in the final code state. Tests were invoked with `node --import tsx --test` because the sandbox denied the IPC socket used by the `npm test` wrapper.
+- [ ] Re-capture the changed tracking screen on Android and review a native iOS render. ADB could not start its local daemon socket in this execution environment; the attempted Expo Doctor check also stalled before producing a result. Earlier Android screenshots and the previous 20-check Expo Doctor run are recorded above and in UI_UX_AUDIT.md, but do not verify this final tracking-sheet correction.

@@ -17,3 +17,9 @@ Compare the [previous Android welcome](evidence/mobile/before/compact-native.png
 Applied Apple Design references on layout and safe areas, text fields, typography, accessibility, dark mode, sheets and app icons. Used the UI/UX Pro Max React Native results for visual hierarchy, legible status text and explicit action labels. Retained the established navy and teal instead of adopting a generated web palette. Applied Icon Design construction and review guidance to silhouette, optical weight, contrast and launcher reduction. The local SVG audit passed. Canva returned no brand kit. Figma and Product Design integrations were unavailable. No external design files were published.
 
 See TESTING.md for the limits of this review. The artwork is original project material. Screen content is synthetic. Simulated locations and payment confirmations cannot validate production accuracy.
+
+## Whole app workflow pass · 13 December 2026
+
+The app-wide review covers seller and rider journeys rather than one home screen. The seller journey starts with a route preview and address selection sheet, continues through distinct service cards and a clear quote/review path, then surfaces active trips and finance summaries. The rider journey keeps offers focused on earnings, route and safe accept/decline actions, while assigned jobs use a connected stop list, next-action panel, and a contact sheet. Support and profile retain grouped account, privacy, saved-place and payout controls. Existing navy and teal roles, Lucide icons, accessible controls, fake addresses and the backend service boundary remain in use.
+
+The route artwork is illustrative. The final tracking sheet whitespace defect was corrected in code. The available Android ADB daemon was blocked from opening its socket during this continuation, so this exact final fix has no new screenshot. Earlier Android evidence is retained above and in `evidence/mobile/refinement`; iOS needs a separate native review.

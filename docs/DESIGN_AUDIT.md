@@ -45,3 +45,9 @@ The [mobile review](UI_UX_AUDIT.md) supersedes the earlier mobile evidence. Insp
 - The first list revision duplicated the full-width status selector. Changed the selector to a compact action alongside the count and verified Clear search preserves the selected filter. See One and NightList.
 - Payments and Breakdown show the same balance with ledger details collapsed and expanded. The first Android expansion surfaced an invalid whitespace node. Removed it, reopened the panel and verified the clean render.
 - The gray gear on captures belongs to Expo Go. The masked active job offer stays separate from the post-assignment details. The tablet captures use an Android landscape window at desktop width.
+
+## Full app experience pass · 13 December 2026
+
+The seller flow now opens on a route-planning canvas with distinct pickup and destination controls and recent places presented in a bottom sheet. The booking steps expose service choices as selectable cards and keep the pickup verification inputs collapsed until needed. This gives the primary task a clearer ride-hailing rhythm: set the route, choose the trip, review the quote and complete the booking. The map is an original schematic using fictional streets; it is not live mapping or navigation.
+
+The rider tracking flow groups pickup and delivery into a connected stop sequence, keeps the current status and next safe action prominent, and opens assigned-contact actions in a sheet. The server remains the authority for assignment and transition state. During final code review, a plain whitespace child in the contact sheet caused a React Native text-render error; it was removed. TypeScript, lint, workspace builds, native JS exports and all project tests passed afterwards. ADB could not start its local socket for a fresh screenshot in this environment, so the fix has not been visually rechecked on the emulator. No iOS rendering is claimed.

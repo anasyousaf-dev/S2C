@@ -996,7 +996,7 @@ export function Delivery() {
       </Panel>
       {rider && (active(j) || i === 11) && (
         <Sheet open={contacts} close={() => showContacts(false)}>
-          <H>Contact stops</H>{' '}
+          <H>Contact stops</H>
           {['Contact number', 'Customer phone'].map((k) => (
             <B
               key={k}
