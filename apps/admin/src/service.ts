@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { io, type Socket } from 'socket.io-client';
 
 export const API_URL = (
   import.meta.env.VITE_API_URL || 'http://localhost:4000'
@@ -100,13 +101,29 @@ export interface ApiRider {
   profile: {
     vehicleType: string;
     vehicleNumber: string | null;
+    cnic: string | null;
+    licenceNumber?: string | null;
+    licenceInfo?: string | null;
+    payoutMethod?: string | null;
+    payoutAccountNumber?: string | null;
     online: boolean;
     approved: boolean;
+    rejectionReason?: string | null;
     cnicStatus: string;
     licenceStatus: string;
     vehicleStatus: string;
+    cnicRejectionReason?: string | null;
+    licenceRejectionReason?: string | null;
+    vehicleRejectionReason?: string | null;
+    zoneId?: string | null;
     zone?: { id: string; name: string } | null;
   } | null;
+  documents?: {
+    cnicFrontUrl: string | null;
+    cnicBackUrl: string | null;
+    licencePhotoUrl: string | null;
+    vehiclePhotoUrl: string | null;
+  };
   deposit: {
     balancePaisa: number;
     limitPaisa: number;
@@ -125,6 +142,7 @@ export interface ApiCompany {
     businessName: string;
     pickupAddress: string;
     approved: boolean;
+    rejectionReason?: string | null;
     zone?: { id: string; name: string } | null;
   } | null;
   stats: {
@@ -213,6 +231,7 @@ export interface AdminStore {
   busy: boolean;
   error: string;
   offline: boolean;
+  socketConnected: boolean;
 }
 
 export const state = create<AdminStore>(() => ({
@@ -228,6 +247,7 @@ export const state = create<AdminStore>(() => ({
   busy: false,
   error: '',
   offline: false,
+  socketConnected: false,
 }));
 
 export const patch = state.setState;
@@ -302,6 +322,92 @@ export async function apiRequest<T>(
   return data;
 }
 
+let adminSocket: Socket | null = null;
+let fallbackInterval: ReturnType<typeof setInterval> | null = null;
+
+export function disconnectAdminSocket() {
+  if (adminSocket) {
+    adminSocket.removeAllListeners();
+    adminSocket.disconnect();
+    adminSocket = null;
+  }
+  if (fallbackInterval) {
+    clearInterval(fallbackInterval);
+    fallbackInterval = null;
+  }
+  patch({ socketConnected: false });
+}
+
+export function connectAdminSocket() {
+  disconnectAdminSocket();
+  const token = getAccessToken();
+  if (!token) return;
+
+  const startFallback = () => {
+    if (!fallbackInterval) {
+      fallbackInterval = setInterval(() => {
+        if (!state.getState().busy) {
+          void loadAllAdminData(true);
+        }
+      }, 5000);
+    }
+  };
+  const stopFallback = () => {
+    if (fallbackInterval) {
+      clearInterval(fallbackInterval);
+      fallbackInterval = null;
+    }
+  };
+
+  startFallback();
+  const socket = io(API_URL, {
+    transports: ['websocket', 'polling'],
+    reconnection: true,
+    reconnectionDelay: 1000,
+    reconnectionDelayMax: 10000,
+    auth: (cb) => cb({ token: getAccessToken() }),
+  });
+
+  socket.on('connect', () => {
+    patch({ socketConnected: true, offline: false });
+    stopFallback();
+    void loadAllAdminData(true);
+  });
+  socket.on('disconnect', () => {
+    patch({ socketConnected: false });
+    startFallback();
+  });
+  socket.on('connect_error', () => {
+    patch({ socketConnected: false });
+    startFallback();
+  });
+
+  for (const evt of [
+    'batch:updated',
+    'stop:updated',
+    'order:updated',
+    'wallet:updated',
+    'account:updated',
+  ]) {
+    socket.on(evt, () => {
+      void loadAllAdminData(true);
+    });
+  }
+  adminSocket = socket;
+}
+
+export async function fetchAuthorizedImageBlobUrl(url: string): Promise<string> {
+  const token = getAccessToken();
+  const res = await fetch(url, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  if (!res.ok) {
+    throw new Error(`Could not load secure document (${res.status})`);
+  }
+  const blob = await res.blob();
+  return URL.createObjectURL(blob);
+}
+
 export async function loginAdmin(phone: string, password: string) {
   patch({ busy: true, error: '' });
   try {
@@ -317,6 +423,7 @@ export async function loginAdmin(phone: string, password: string) {
     setTokens(res.accessToken, res.refreshToken);
     patch({ user: res.user, error: '' });
     await loadAllAdminData();
+    connectAdminSocket();
   } catch (err) {
     patch({
       error: err instanceof Error ? err.message : 'Sign in failed.',
@@ -327,6 +434,7 @@ export async function loginAdmin(phone: string, password: string) {
 }
 
 export async function logoutAdmin() {
+  disconnectAdminSocket();
   const refreshToken = localStorage.getItem(REFRESH_KEY);
   if (refreshToken) {
     await apiRequest('/auth/logout', {
@@ -365,6 +473,7 @@ export async function bootstrapAdmin() {
     }
     patch({ user: me.user });
     await loadAllAdminData();
+    connectAdminSocket();
   } catch (err) {
     patch({
       error: err instanceof Error ? err.message : 'Could not restore admin session.',
@@ -374,8 +483,8 @@ export async function bootstrapAdmin() {
   }
 }
 
-export async function loadAllAdminData() {
-  patch({ loading: true, error: '' });
+export async function loadAllAdminData(silent = false) {
+  if (!silent) patch({ loading: true, error: '' });
   try {
     const [overview, batchesRes, ridersRes, companiesRes, paymentsRes, disputesRes, settingsRes] =
       await Promise.all([
@@ -398,11 +507,13 @@ export async function loadAllAdminData() {
       error: '',
     });
   } catch (err) {
-    patch({
-      error: err instanceof Error ? err.message : 'Could not load admin data.',
-    });
+    if (!silent) {
+      patch({
+        error: err instanceof Error ? err.message : 'Could not load admin data.',
+      });
+    }
   } finally {
-    patch({ loading: false });
+    if (!silent) patch({ loading: false });
   }
 }
 

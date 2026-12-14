@@ -1,5 +1,6 @@
 import {
   BatchStatus,
+  DocumentStatus,
   OrderStatus,
   StopStatus,
   UserRole,
@@ -8,13 +9,14 @@ import {
 import { isTestMode } from '../config';
 import { prisma, getSettingNumber } from '../lib/prisma';
 import { AppError } from '../lib/errors';
+import { logDispatch } from '../lib/debug';
 import { sequenceStopsNearestFirst } from '../lib/geo';
 import {
   computeRiderLimit,
   lockRiderDepositAccount,
   notifyUser,
 } from '../lib/ledger';
-import { emitBatchOffer, emitBatchUpdated } from '../lib/socket';
+import { emitBatchOffer, emitBatchUpdated, emitOrderUpdated } from '../lib/socket';
 
 export const batchInclude = {
   zone: true,
@@ -72,6 +74,16 @@ function generateBatchCode(): string {
   return `B-${num}`;
 }
 
+export function areRiderDocsVerified(profile: {
+  cnicStatus: DocumentStatus;
+  licenceStatus: DocumentStatus;
+}): boolean {
+  return (
+    profile.cnicStatus === DocumentStatus.VERIFIED &&
+    profile.licenceStatus === DocumentStatus.VERIFIED
+  );
+}
+
 export async function formBatchForSeller(
   sellerId: string,
   options: { zoneId?: string; force?: boolean; allowTestBypass?: boolean } = {},
@@ -84,11 +96,17 @@ export async function formBatchForSeller(
     throw new AppError(404, 'Seller profile not found', 'SELLER_NOT_FOUND');
   }
   if (!seller.sellerProfile.approved && !options.force) {
-    throw new AppError(
-      403,
-      'Seller account must be approved by admin before requesting a rider batch',
-      'SELLER_NOT_APPROVED',
-    );
+    if (isTestMode()) {
+      console.warn(
+        `[TEST_MODE] Bypassing seller approval gate on formBatchForSeller for seller ${sellerId}`,
+      );
+    } else {
+      throw new AppError(
+        403,
+        'Your company is waiting for approval. You can request batches after admin approval.',
+        'SELLER_NOT_APPROVED',
+      );
+    }
   }
 
   const minBatchOrders = await getSettingNumber('minBatchOrders', 5);
@@ -96,7 +114,6 @@ export async function formBatchForSeller(
   const perKmRatePaisa = await getSettingNumber('perKmRatePaisa', 2500);
   const deliveryBonusPaisa = await getSettingNumber('deliveryBonusPaisa', 3000);
 
-  // Determine zone
   const createdOrders = await prisma.order.findMany({
     where: {
       sellerId,
@@ -107,10 +124,10 @@ export async function formBatchForSeller(
   });
 
   if (createdOrders.length === 0) {
+    logDispatch('form:skip', { sellerId, reason: 'no_created_orders', zoneId: options.zoneId });
     return null;
   }
 
-  // Group by zoneId and choose target zone with highest order count
   const byZone = new Map<string, typeof createdOrders>();
   for (const order of createdOrders) {
     const arr = byZone.get(order.zoneId) || [];
@@ -133,6 +150,13 @@ export async function formBatchForSeller(
 
   const requiredCount = options.force ? 1 : minBatchOrders;
   if (zoneOrders.length < requiredCount) {
+    logDispatch('form:skip', {
+      sellerId,
+      targetZoneId,
+      createdCount: zoneOrders.length,
+      requiredCount,
+      reason: 'below_min_batch_orders',
+    });
     if (options.force) {
       throw new AppError(400, 'No CREATED orders found to form a batch', 'NO_ORDERS');
     }
@@ -154,7 +178,6 @@ export async function formBatchForSeller(
   );
 
   const batch = await prisma.$transaction(async (tx) => {
-    // Re-verify all selected orders are still CREATED to prevent double batching
     const fresh = await tx.order.findMany({
       where: {
         id: { in: ordered.map((o) => o.id) },
@@ -193,6 +216,16 @@ export async function formBatchForSeller(
     return created;
   });
 
+  logDispatch('form:created', {
+    batchId: batch.id,
+    publicCode: batch.publicCode,
+    sellerId,
+    zoneId: targetZoneId,
+    zoneName: batch.zone.name,
+    stopsCount: ordered.length,
+    totalValuePaisa,
+  });
+
   await notifyUser(
     sellerId,
     `Batch ${batch.publicCode} formed`,
@@ -200,6 +233,17 @@ export async function formBatchForSeller(
     'BATCH',
     batch.id,
   );
+
+  emitOrderUpdated(sellerId, {
+    batchId: batch.id,
+    status: OrderStatus.IN_BATCH,
+    orderIds: ordered.map((o) => o.id),
+  });
+  emitBatchUpdated(sellerId, null, {
+    batchId: batch.id,
+    publicCode: batch.publicCode,
+    status: batch.status,
+  });
 
   const offered = await offerBatchToNextRider(batch.id, {
     allowTestBypass: options.allowTestBypass,
@@ -217,26 +261,43 @@ export async function rotateExpiredOffers() {
   });
 
   for (const batch of expired) {
-    const nextDeclined = batch.offeredToRiderId
-      ? Array.from(new Set([...batch.declinedRiderIds, batch.offeredToRiderId]))
-      : batch.declinedRiderIds;
-
+    const previousRiderId = batch.offeredToRiderId || undefined;
     await prisma.batch.update({
       where: { id: batch.id },
       data: {
         status: BatchStatus.FORMING,
         offeredToRiderId: null,
         offerExpiresAt: null,
-        declinedRiderIds: nextDeclined,
       },
     });
-    await offerBatchToNextRider(batch.id);
+    logDispatch('offer:expired', {
+      batchId: batch.id,
+      publicCode: batch.publicCode,
+      previousRiderId,
+    });
+    // Prefer another rider first; if none exist, allow re-offering to the same online rider
+    const rotated = await offerBatchToNextRider(batch.id, {
+      preferExcludeRiderId: previousRiderId,
+    });
+    if (rotated && rotated.status === BatchStatus.FORMING && previousRiderId) {
+      await offerBatchToNextRider(batch.id);
+    }
+  }
+
+  // Also sweep any waiting FORMING batches so newly-online/topped-up riders pick them up
+  const waitingBatches = await prisma.batch.findMany({
+    where: { status: BatchStatus.FORMING },
+    orderBy: { createdAt: 'asc' },
+    take: 25,
+  });
+  for (const waiting of waitingBatches) {
+    await offerBatchToNextRider(waiting.id);
   }
 }
 
 export async function offerBatchToNextRider(
   batchId: string,
-  options: { allowTestBypass?: boolean } = {},
+  options: { allowTestBypass?: boolean; preferExcludeRiderId?: string } = {},
 ) {
   const batch = await prisma.batch.findUnique({
     where: { id: batchId },
@@ -248,20 +309,16 @@ export async function offerBatchToNextRider(
   }
 
   const offerTimeoutSeconds = await getSettingNumber('offerTimeoutSeconds', 60);
+  const testMode = isTestMode();
 
-  const candidates = await prisma.user.findMany({
+  const allRiders = await prisma.user.findMany({
     where: {
       role: UserRole.RIDER,
       status: UserStatus.ACTIVE,
       id: { notIn: batch.declinedRiderIds },
-      riderProfile: {
-        online: true,
-        approved: true,
-        zoneId: batch.zoneId,
-      },
     },
     include: {
-      riderProfile: true,
+      riderProfile: { include: { zone: true } },
       depositAccount: true,
     },
     orderBy: { createdAt: 'asc' },
@@ -270,8 +327,63 @@ export async function offerBatchToNextRider(
   let selectedRiderId: string | null = null;
   let bypassFallbackId: string | null = null;
 
-  for (const candidate of candidates) {
-    // Skip riders who already have an active offered or in-progress batch
+  for (const candidate of allRiders) {
+    const profile = candidate.riderProfile;
+    if (!profile) {
+      logDispatch('offer:candidate', {
+        batchCode: batch.publicCode,
+        riderId: candidate.id,
+        eligible: false,
+        reason: 'missing_profile',
+      });
+      continue;
+    }
+
+    if (options.preferExcludeRiderId && candidate.id === options.preferExcludeRiderId) {
+      logDispatch('offer:candidate', {
+        batchCode: batch.publicCode,
+        riderId: candidate.id,
+        eligible: false,
+        reason: 'rotated_just_expired',
+      });
+      continue;
+    }
+
+    if (profile.zoneId !== batch.zoneId) {
+      logDispatch('offer:candidate', {
+        batchCode: batch.publicCode,
+        riderId: candidate.id,
+        riderZoneId: profile.zoneId,
+        batchZoneId: batch.zoneId,
+        eligible: false,
+        reason: 'zone_mismatch',
+      });
+      continue;
+    }
+
+    if (!profile.online) {
+      logDispatch('offer:candidate', {
+        batchCode: batch.publicCode,
+        riderId: candidate.id,
+        eligible: false,
+        reason: 'offline',
+      });
+      continue;
+    }
+
+    const docsOk = areRiderDocsVerified(profile);
+    if (!profile.approved || (!docsOk && !testMode)) {
+      logDispatch('offer:candidate', {
+        batchCode: batch.publicCode,
+        riderId: candidate.id,
+        approved: profile.approved,
+        docsVerified: docsOk,
+        eligible: false,
+        reason: !profile.approved ? 'not_approved' : 'documents_not_verified',
+      });
+      continue;
+    }
+
     const busyBatch = await prisma.batch.findFirst({
       where: {
         OR: [
@@ -292,20 +404,46 @@ export async function offerBatchToNextRider(
           },
         ],
       },
-      select: { id: true },
+      select: { id: true, publicCode: true },
     });
-    if (busyBatch) continue;
+    if (busyBatch) {
+      logDispatch('offer:candidate', {
+        batchCode: batch.publicCode,
+        riderId: candidate.id,
+        busyBatch: busyBatch.publicCode,
+        eligible: false,
+        reason: 'already_has_active_or_offered_batch',
+      });
+      continue;
+    }
 
     const limit = await computeRiderLimit(candidate.id);
     if (limit.availableLimitPaisa >= batch.totalValuePaisa) {
+      logDispatch('offer:candidate', {
+        batchCode: batch.publicCode,
+        riderId: candidate.id,
+        availableLimitPaisa: limit.availableLimitPaisa,
+        batchValuePaisa: batch.totalValuePaisa,
+        docsVerified: docsOk,
+        eligible: true,
+        reason: 'selected',
+      });
       selectedRiderId = candidate.id;
       break;
-    } else if (!bypassFallbackId) {
-      bypassFallbackId = candidate.id;
+    } else {
+      logDispatch('offer:candidate', {
+        batchCode: batch.publicCode,
+        riderId: candidate.id,
+        availableLimitPaisa: limit.availableLimitPaisa,
+        batchValuePaisa: batch.totalValuePaisa,
+        eligible: false,
+        reason: 'insufficient_deposit_limit',
+      });
+      if (!bypassFallbackId) bypassFallbackId = candidate.id;
     }
   }
 
-  if (!selectedRiderId && bypassFallbackId && isTestMode() && options.allowTestBypass) {
+  if (!selectedRiderId && bypassFallbackId && testMode && options.allowTestBypass) {
     console.warn(
       `[TEST_MODE] Bypassing deposit-limit filter when offering batch ${batch.publicCode} to rider ${bypassFallbackId}`,
     );
@@ -313,7 +451,14 @@ export async function offerBatchToNextRider(
   }
 
   if (!selectedRiderId) {
-    // Remain FORMING until an eligible rider comes online or tops up deposit
+    logDispatch('offer:none_eligible', {
+      batchId: batch.id,
+      publicCode: batch.publicCode,
+      zoneId: batch.zoneId,
+      zoneName: batch.zone.name,
+      totalValuePaisa: batch.totalValuePaisa,
+      candidatesChecked: allRiders.length,
+    });
     if (batch.status !== BatchStatus.FORMING) {
       return prisma.batch.update({
         where: { id: batch.id },
@@ -353,6 +498,7 @@ export async function offerBatchToNextRider(
   emitBatchOffer(selectedRiderId, {
     batchId: updated.id,
     publicCode: updated.publicCode,
+    zoneId: updated.zoneId,
     zoneName: updated.zone.name,
     stopsCount: updated.stops.length,
     totalValuePaisa: updated.totalValuePaisa,
@@ -362,6 +508,7 @@ export async function offerBatchToNextRider(
   });
   emitBatchUpdated(updated.sellerId, selectedRiderId, {
     batchId: updated.id,
+    publicCode: updated.publicCode,
     status: updated.status,
   });
 
@@ -373,29 +520,43 @@ export async function offerWaitingBatchesForRider(riderId: string) {
     where: { id: riderId },
     include: { riderProfile: true },
   });
+  if (!rider || !rider.riderProfile || !rider.riderProfile.zoneId) {
+    return null;
+  }
+  const testMode = isTestMode();
+  const docsOk = areRiderDocsVerified(rider.riderProfile);
   if (
-    !rider ||
-    !rider.riderProfile ||
     !rider.riderProfile.online ||
     !rider.riderProfile.approved ||
-    !rider.riderProfile.zoneId
+    (!docsOk && !testMode)
   ) {
+    logDispatch('offer:rider_not_ready', {
+      riderId,
+      online: rider.riderProfile.online,
+      approved: rider.riderProfile.approved,
+      docsVerified: docsOk,
+    });
     return null;
   }
 
-  await rotateExpiredOffers();
-
-  const waiting = await prisma.batch.findFirst({
+  // Find waiting FORMING batches in the rider's zone that this rider hasn't declined
+  const waitingBatches = await prisma.batch.findMany({
     where: {
       status: BatchStatus.FORMING,
       zoneId: rider.riderProfile.zoneId,
       NOT: { declinedRiderIds: { has: riderId } },
     },
     orderBy: { createdAt: 'asc' },
+    take: 10,
   });
 
-  if (!waiting) return null;
-  return offerBatchToNextRider(waiting.id);
+  for (const waiting of waitingBatches) {
+    const offered = await offerBatchToNextRider(waiting.id);
+    if (offered && offered.offeredToRiderId === riderId) {
+      return offered;
+    }
+  }
+  return null;
 }
 
 /**
@@ -415,15 +576,37 @@ export async function acceptBatchAtomic(
   if (!rider || rider.role !== UserRole.RIDER || !rider.riderProfile) {
     throw new AppError(404, 'Rider profile not found', 'RIDER_NOT_FOUND');
   }
+
+  const testMode = isTestMode();
   if (!rider.riderProfile.approved) {
-    throw new AppError(403, 'Rider must be approved by admin first', 'RIDER_NOT_APPROVED');
+    if (testMode) {
+      console.warn(
+        `[TEST_MODE] Bypassing rider approval gate on acceptBatch for rider ${riderId}`,
+      );
+    } else {
+      throw new AppError(
+        403,
+        'Your rider account is waiting for admin approval before accepting batches.',
+        'RIDER_NOT_APPROVED',
+      );
+    }
+  }
+  if (!areRiderDocsVerified(rider.riderProfile)) {
+    if (testMode) {
+      console.warn(
+        `[TEST_MODE] Bypassing rider document verification gate on acceptBatch for rider ${riderId}`,
+      );
+    } else {
+      throw new AppError(
+        403,
+        'Your CNIC and driving licence must be verified by admin before accepting batches.',
+        'DOCUMENTS_NOT_VERIFIED',
+      );
+    }
   }
 
   const updated = await prisma.$transaction(async (tx) => {
-    // 1. Acquire row lock on rider's DepositAccount first (consistent lock ordering)
     const limit = await lockRiderDepositAccount(riderId, tx);
-
-    // 2. Lock the target Batch row
     await tx.$queryRaw`SELECT id FROM "Batch" WHERE id = ${batchId} FOR UPDATE`;
 
     const batch = await tx.batch.findUnique({
@@ -447,9 +630,8 @@ export async function acceptBatchAtomic(
       throw new AppError(410, 'Batch offer has expired', 'OFFER_EXPIRED');
     }
 
-    // 3. Enforce deposit limit atomically
     if (limit.availableLimitPaisa < batch.totalValuePaisa) {
-      if (isTestMode() && options.bypassDepositLimit) {
+      if (testMode && options.bypassDepositLimit) {
         console.warn(
           `[TEST_MODE] Bypassing deposit limit on accept for rider ${riderId}: available=${limit.availableLimitPaisa}, batchValue=${batch.totalValuePaisa}`,
         );
@@ -466,7 +648,6 @@ export async function acceptBatchAtomic(
       }
     }
 
-    // 4. Mark batch ACCEPTED & assign rider
     const accepted = await tx.batch.update({
       where: { id: batchId },
       data: {
@@ -493,6 +674,7 @@ export async function acceptBatchAtomic(
 
   emitBatchUpdated(updated.sellerId, riderId, {
     batchId: updated.id,
+    publicCode: updated.publicCode,
     status: updated.status,
     riderId,
   });
@@ -520,6 +702,10 @@ export async function declineBatchOffer(batchId: string, riderId: string) {
     },
   });
 
-  // Immediately try offering to the next eligible rider
+  emitBatchUpdated(batch.sellerId, riderId, {
+    batchId: batch.id,
+    status: BatchStatus.FORMING,
+  });
+
   return offerBatchToNextRider(batchId);
 }

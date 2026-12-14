@@ -10,6 +10,7 @@ import { riderRouter } from './routes/rider';
 import { paymentsRouter } from './routes/payments';
 import { notificationsRouter } from './routes/notifications';
 import { adminRouter } from './routes/admin';
+import { filesRouter } from './routes/files';
 
 export function createApp() {
   const app = express();
@@ -37,11 +38,8 @@ export function createApp() {
     }),
   );
 
-  app.use(express.json({ limit: '6mb' }));
+  app.use(express.json({ limit: '10mb' }));
   app.use(express.urlencoded({ extended: true }));
-
-  // Serve local uploaded proofs & labels in dev
-  app.use('/uploads', express.static(config.uploadDir));
 
   app.get('/health', (_req, res) => {
     res.json({
@@ -61,6 +59,7 @@ export function createApp() {
   app.use('/payments', paymentsRouter);
   app.use('/notifications', notificationsRouter);
   app.use('/admin', adminRouter);
+  app.use('/files', filesRouter);
 
   app.use((_req, res) => {
     res.status(404).json({ error: 'Route not found', code: 'NOT_FOUND' });

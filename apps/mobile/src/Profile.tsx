@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Pressable, View } from 'react-native';
+import { Image } from 'expo-image';
 import {
   MapPin,
   UserRoundPen,
@@ -11,10 +12,13 @@ import {
   IdCard,
   Bike,
   CreditCard,
+  Upload,
+  CheckCircle2,
 } from 'lucide-react-native';
 import { ActionLine } from './TripTools';
 import { illustrations } from './illustrations';
 import { apiFetch, getStoredToken } from './apiClient';
+import { pickImageFile, type PickedImage } from './imagePicker';
 import {
   B,
   H,
@@ -22,6 +26,7 @@ import {
   Sub,
   Panel,
   Form,
+  Input,
   Select,
   StatusPill,
   Row,
@@ -30,6 +35,7 @@ import {
 } from './ui';
 import {
   go,
+  back,
   field,
   useApp,
   run,
@@ -69,11 +75,196 @@ function Setting({
   );
 }
 
+function UploadDocumentsScreen() {
+  const c = useTheme();
+  const { user, busy } = useApp();
+  const rp = user?.riderProfile;
+
+  const [cnic, setCnic] = useState(rp?.cnic || '');
+  const [licenceNumber, setLicenceNumber] = useState(
+    rp?.licenceNumber || rp?.licenceInfo || '',
+  );
+  const [vehicleNumber, setVehicleNumber] = useState(rp?.vehicleNumber || '');
+  const [cnicFront, setCnicFront] = useState<PickedImage | null>(null);
+  const [cnicBack, setCnicBack] = useState<PickedImage | null>(null);
+  const [licencePhoto, setLicencePhoto] = useState<PickedImage | null>(null);
+  const [vehiclePhoto, setVehiclePhoto] = useState<PickedImage | null>(null);
+  const [pickErr, setPickErr] = useState('');
+
+  async function pick(setter: (img: PickedImage | null) => void) {
+    setPickErr('');
+    try {
+      const picked = await pickImageFile();
+      if (picked) setter(picked);
+    } catch (err) {
+      setPickErr(err instanceof Error ? err.message : 'Could not select image.');
+    }
+  }
+
+  const slots = [
+    {
+      key: 'cnicFront',
+      label: 'CNIC front photo',
+      hasExisting: Boolean(rp?.hasCnicFront),
+      picked: cnicFront,
+      onPick: () => void pick(setCnicFront),
+    },
+    {
+      key: 'cnicBack',
+      label: 'CNIC back photo',
+      hasExisting: Boolean(rp?.hasCnicBack),
+      picked: cnicBack,
+      onPick: () => void pick(setCnicBack),
+    },
+    {
+      key: 'licencePhoto',
+      label: 'Driving licence photo',
+      hasExisting: Boolean(rp?.hasLicencePhoto),
+      picked: licencePhoto,
+      onPick: () => void pick(setLicencePhoto),
+    },
+    {
+      key: 'vehiclePhoto',
+      label: 'Vehicle photo (optional)',
+      hasExisting: Boolean(rp?.hasVehiclePhoto),
+      picked: vehiclePhoto,
+      onPick: () => void pick(setVehiclePhoto),
+    },
+  ];
+
+  return (
+    <View style={{ gap: 16 }}>
+      <Panel variant="tint">
+        <T size={15} semibold>
+          Submit or re-upload rider documents
+        </T>
+        <Sub size={12}>
+          Uploaded photos are stored securely and reviewed only by S2C
+          operations admins. Re-uploading a rejected document resets its status
+          to Pending.
+        </Sub>
+      </Panel>
+
+      <Panel variant="white">
+        <Input
+          label="CNIC number (13 digits)"
+          placeholder="35202-1234567-1"
+          value={cnic}
+          on={setCnic}
+        />
+        <Input
+          label="Driving licence number"
+          placeholder="LHR-DL-123456"
+          value={licenceNumber}
+          on={setLicenceNumber}
+        />
+        <Input
+          label="Vehicle plate number"
+          placeholder="LED-4821"
+          value={vehicleNumber}
+          on={setVehicleNumber}
+        />
+
+        {slots.map((slot) => (
+          <Pressable
+            key={slot.key}
+            accessibilityRole="button"
+            onPress={slot.onPick}
+            style={({ pressed }) => ({
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 12,
+              padding: 12,
+              borderRadius: 12,
+              borderWidth: 1,
+              borderStyle: slot.picked ? 'solid' : 'dashed',
+              borderColor: slot.picked ? c.primary : c.inputBorder,
+              backgroundColor: slot.picked
+                ? c.primaryTintBg
+                : pressed
+                  ? c.primarySoft
+                  : c.inputFill,
+            })}
+          >
+            {slot.picked ? (
+              <Image
+                source={{ uri: slot.picked.base64 }}
+                contentFit="cover"
+                style={{ width: 44, height: 36, borderRadius: 8 }}
+              />
+            ) : (
+              <View
+                style={{
+                  width: 36,
+                  height: 36,
+                  borderRadius: 10,
+                  backgroundColor: c.primarySoft,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <Upload size={16} color={c.primaryPressed} />
+              </View>
+            )}
+            <View style={{ flex: 1 }}>
+              <T size={13} semibold>
+                {slot.label}
+              </T>
+              <Sub size={11}>
+                {slot.picked
+                  ? `${slot.picked.name} (${Math.round(slot.picked.sizeBytes / 1024)} KB)`
+                  : slot.hasExisting
+                    ? 'Uploaded • Tap to replace'
+                    : 'Tap to upload JPG, PNG or WebP'}
+              </Sub>
+            </View>
+            {(slot.picked || slot.hasExisting) && (
+              <CheckCircle2 size={18} color={c.success} />
+            )}
+          </Pressable>
+        ))}
+
+        {!!pickErr && (
+          <T size={12} color={c.danger}>
+            {pickErr}
+          </T>
+        )}
+
+        <B
+          busy={busy}
+          title="Submit documents for review"
+          on={() =>
+            void run(async () => {
+              await apiFetch('/rider/documents', {
+                method: 'POST',
+                body: {
+                  cnic: cnic.trim() || undefined,
+                  licenceNumber: licenceNumber.trim() || undefined,
+                  vehicleNumber: vehicleNumber.trim() || undefined,
+                  cnicFrontBase64: cnicFront?.base64,
+                  cnicBackBase64: cnicBack?.base64,
+                  licencePhotoBase64: licencePhoto?.base64,
+                  vehiclePhotoBase64: vehiclePhoto?.base64,
+                },
+              });
+              back();
+            }, 'Documents submitted for admin review.')
+          }
+        />
+      </Panel>
+    </View>
+  );
+}
+
 export function Profile() {
   const c = useTheme();
-  const { user, notifications, page, f, themeMode, busy } = useApp();
+  const { user, notifications, zones, page, f, themeMode, busy } = useApp();
   if (!user) return null;
   const rider = user.role === 'RIDER';
+
+  if (page === 'Upload documents' && rider) {
+    return <UploadDocumentsScreen />;
+  }
 
   if (page === 'Notifications') {
     const unreadCount = notifications.filter((n) => !n.readAt).length;
@@ -199,7 +390,7 @@ export function Profile() {
                         vehicleType: f.Motorcycle || undefined,
                         vehicleNumber: f['Vehicle registration'] || undefined,
                         cnic: f.CNIC || undefined,
-                        licenceInfo: f.Licence || undefined,
+                        licenceNumber: f.Licence || undefined,
                       }
                     : {
                         businessName: f.Business || undefined,
@@ -215,13 +406,15 @@ export function Profile() {
   }
 
   if (page === 'Bank details') {
-    const savedAcct = user.sellerProfile?.payoutAccountNumber || '';
+    const savedAcct = rider
+      ? user.riderProfile?.payoutAccountNumber || ''
+      : user.sellerProfile?.payoutAccountNumber || '';
     return (
       <View style={{ gap: 16 }}>
         <Panel variant="primary" pattern padding={20}>
           <Landmark color={c.onPrimary} size={26} />
           <T color={c.onPrimary} semibold size={16}>
-            Payout account (JazzCash / Bank)
+            Payout account (JazzCash / Easypaisa / Bank)
           </T>
           <T color={c.primarySoft} size={15}>
             {savedAcct
@@ -271,6 +464,9 @@ export function Profile() {
   const approved = rider
     ? Boolean(user.riderProfile?.approved)
     : Boolean(user.sellerProfile?.approved);
+  const currentZoneName = rider
+    ? user.riderProfile?.zone?.name || ''
+    : user.sellerProfile?.zone?.name || '';
   const initials = displayName
     .split(' ')
     .filter(Boolean)
@@ -283,7 +479,10 @@ export function Profile() {
     {
       id: 'cnic',
       label: 'CNIC',
-      detail: user.riderProfile?.cnic || 'Submit CNIC in Edit profile',
+      detail:
+        user.riderProfile?.cnicRejectionReason ||
+        user.riderProfile?.cnic ||
+        'Upload front & back photos',
       status: user.riderProfile?.cnicStatus || 'PENDING',
       Icon: IdCard,
     },
@@ -291,19 +490,24 @@ export function Profile() {
       id: 'licence',
       label: 'Driving licence',
       detail:
-        user.riderProfile?.licenceInfo || 'Submit licence in Edit profile',
+        user.riderProfile?.licenceRejectionReason ||
+        user.riderProfile?.licenceNumber ||
+        user.riderProfile?.licenceInfo ||
+        'Upload licence photo',
       status: user.riderProfile?.licenceStatus || 'PENDING',
       Icon: CreditCard,
     },
     {
       id: 'vehicle',
       label: 'Vehicle registration',
-      detail: [
-        user.riderProfile?.vehicleType,
-        user.riderProfile?.vehicleNumber,
-      ]
-        .filter(Boolean)
-        .join(' • '),
+      detail:
+        user.riderProfile?.vehicleRejectionReason ||
+        [
+          user.riderProfile?.vehicleType,
+          user.riderProfile?.vehicleNumber,
+        ]
+          .filter(Boolean)
+          .join(' • '),
       status: user.riderProfile?.vehicleStatus || 'PENDING',
       Icon: Bike,
     },
@@ -344,27 +548,63 @@ export function Profile() {
         </View>
       </Panel>
 
-      {/* Seller Pickup Address OR Rider Verification Documents */}
-      {!rider ? (
-        <Panel variant="white">
-          <Row nowrap>
-            <T size={15} semibold>
-              Pickup address
-            </T>
-            <StatusPill
-              value={user.sellerProfile?.zone?.name || 'Lahore'}
-            />
-          </Row>
+      {/* Lahore Zone selector card for BOTH Rider and Seller */}
+      <Panel variant="white">
+        <Row nowrap>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             <MapPin size={16} color={c.primaryPressed} />
-            <Sub size={14}>
-              {user.sellerProfile?.pickupAddress || 'Add pickup address'}
-            </Sub>
+            <T size={15} semibold>
+              {rider ? 'Delivery zone' : 'Pickup zone & address'}
+            </T>
           </View>
-        </Panel>
-      ) : (
+          <StatusPill value={currentZoneName || 'Unassigned'} />
+        </Row>
+        {!rider && (
+          <Sub size={13}>
+            {user.sellerProfile?.pickupAddress || 'Add pickup address'}
+          </Sub>
+        )}
+        {zones.length > 0 && (
+          <Select
+            label={rider ? 'Change Lahore zone' : 'Change pickup zone'}
+            values={zones.map((z) => z.name)}
+            value={currentZoneName || zones[0].name}
+            on={(zoneName) => {
+              const target = zones.find((z) => z.name === zoneName);
+              if (!target || target.name === currentZoneName) return;
+              void run(
+                async () => {
+                  await apiFetch('/auth/profile', {
+                    method: 'PATCH',
+                    body: { zoneId: target.id },
+                  });
+                },
+                rider
+                  ? `Zone updated to ${target.name}. Applies to your next batch.`
+                  : `Pickup zone updated to ${target.name}.`,
+              );
+            }}
+          />
+        )}
+        {rider && (
+          <Sub size={12}>
+            Your new zone applies to upcoming batch offers (active batches stay
+            in their original zone).
+          </Sub>
+        )}
+      </Panel>
+
+      {/* Rider Verification Documents with Upload / Re-upload */}
+      {rider && (
         <View style={{ gap: 10 }}>
-          <H>Verification documents</H>
+          <Row nowrap>
+            <H>Verification documents</H>
+            <B
+              kind="link"
+              title="Upload / Re-upload"
+              on={() => go('Upload documents')}
+            />
+          </Row>
           <Panel variant="white" padding={0}>
             {docs.map(({ id, label, detail, status, Icon }, idx) => (
               <View
@@ -418,13 +658,16 @@ export function Profile() {
                   Motorcycle: user.riderProfile?.vehicleType || '',
                   'Vehicle registration': user.riderProfile?.vehicleNumber || '',
                   CNIC: user.riderProfile?.cnic || '',
-                  Licence: user.riderProfile?.licenceInfo || '',
+                  Licence:
+                    user.riderProfile?.licenceNumber ||
+                    user.riderProfile?.licenceInfo ||
+                    '',
                 },
               });
               go('Edit profile');
             }}
           />
-          {!rider && <Setting title="Bank details" />}
+          <Setting title="Bank details" />
         </Panel>
       </View>
 

@@ -16,6 +16,7 @@ import { resolveZoneForPoint } from '../lib/geo';
 import { generateParcelLabelPdf } from '../lib/pdf';
 import { storage } from '../lib/storage';
 import { getSellerCodBalance } from '../lib/ledger';
+import { emitOrderUpdated } from '../lib/socket';
 import { formBatchForSeller } from '../services/batchService';
 
 export const ordersRouter = Router();
@@ -137,6 +138,20 @@ ordersRouter.post(
       throw new AppError(404, 'Seller profile not found', 'SELLER_NOT_FOUND');
     }
 
+    if (!seller.sellerProfile.approved) {
+      if (isTestMode()) {
+        console.warn(
+          `[TEST_MODE] Bypassing SELLER_NOT_APPROVED gate on POST /orders for seller ${req.user!.id}`,
+        );
+      } else {
+        throw new AppError(
+          403,
+          'Your company is waiting for approval. You can create orders after admin approval.',
+          'SELLER_NOT_APPROVED',
+        );
+      }
+    }
+
     const lat = body.lat ?? seller.sellerProfile.pickupLat;
     const lng = body.lng ?? seller.sellerProfile.pickupLng;
     const zone = await resolveZoneForPoint(
@@ -186,9 +201,15 @@ ordersRouter.post(
       include: { zone: true },
     });
 
-    // Auto-form batch when seller is approved and >= minBatchOrders CREATED orders accumulate in zone
+    emitOrderUpdated(req.user!.id, {
+      orderId: created.id,
+      publicCode: created.publicCode,
+      status: created.status,
+    });
+
+    // Auto-form batch when >= minBatchOrders CREATED orders accumulate in zone
     let formedBatch: { id: string; publicCode: string; status: BatchStatus } | null = null;
-    if (body.autoBatch && seller.sellerProfile.approved) {
+    if (body.autoBatch && (seller.sellerProfile.approved || isTestMode())) {
       const batch = await formBatchForSeller(req.user!.id, { zoneId: zone.id });
       if (batch) {
         formedBatch = {
@@ -483,7 +504,14 @@ ordersRouter.post(
       });
     });
 
-    res.json({ order: serializeOrderForSeller(updated) });
+    res.json({
+      order: serializeOrderForSeller(updated),
+    });
+    emitOrderUpdated(req.user!.id, {
+      orderId: updated.id,
+      publicCode: updated.publicCode,
+      status: updated.status,
+    });
   }),
 );
 

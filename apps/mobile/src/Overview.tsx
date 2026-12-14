@@ -70,6 +70,8 @@ export function SellerSummary() {
   const storeName =
     user?.sellerProfile?.businessName || user?.name || 'Seller Store';
   const approved = Boolean(user?.sellerProfile?.approved);
+  const rejectionReason = user?.sellerProfile?.rejectionReason;
+  const zoneName = user?.sellerProfile?.zone?.name || 'Lahore';
   const codMinor =
     sellerSummary?.codToReceivePaisa ?? sellerWallet?.codToReceivePaisa ?? 0;
   const totalOrders = sellerSummary?.totalOrders ?? sellerOrders.length;
@@ -111,15 +113,25 @@ export function SellerSummary() {
 
       {!approved && (
         <Panel variant="warm">
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-            <AlertCircle size={18} color={c.warning} />
-            <View style={{ flex: 1, gap: 2 }}>
-              <T size={14} semibold color={c.text}>
-                Store awaiting admin approval
+          <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10 }}>
+            <AlertCircle
+              size={20}
+              color={rejectionReason ? c.danger : c.warning}
+            />
+            <View style={{ flex: 1, gap: 4 }}>
+              <T
+                size={15}
+                semibold
+                color={rejectionReason ? c.danger : c.text}
+              >
+                {rejectionReason
+                  ? 'Company approval rejected'
+                  : 'Waiting for admin approval'}
               </T>
-              <Sub size={12}>
-                You can create orders and print labels now. Rider batch dispatch
-                unlocks as soon as admin approves your store.
+              <Sub size={13}>
+                {rejectionReason
+                  ? `Rejected: ${rejectionReason}. Update your business profile or contact S2C operations.`
+                  : 'Your company is waiting for approval. You can create orders after admin approval.'}
               </Sub>
             </View>
           </View>
@@ -205,8 +217,20 @@ export function SellerSummary() {
       {/* Seller Home Info / Promo Banner Card */}
       <Pressable
         accessibilityRole="button"
-        onPress={() => startBooking()}
-        style={({ pressed }) => ({ opacity: pressed ? 0.88 : 1 })}
+        accessibilityState={{ disabled: !approved }}
+        onPress={() => {
+          if (!approved) {
+            patch({
+              error:
+                'Your company is waiting for approval. You can create orders after admin approval.',
+            });
+            return;
+          }
+          startBooking();
+        }}
+        style={({ pressed }) => ({
+          opacity: !approved ? 0.65 : pressed ? 0.88 : 1,
+        })}
       >
         <Panel variant="warm" padding={12}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
@@ -235,39 +259,51 @@ export function SellerSummary() {
               <View
                 style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}
               >
-                <T size={13} semibold color={c.primaryPressed}>
-                  Create order
+                <T
+                  size={13}
+                  semibold
+                  color={approved ? c.primaryPressed : c.textSecondary}
+                >
+                  {approved
+                    ? 'Create order'
+                    : 'Create order (awaiting approval)'}
                 </T>
-                <ArrowRight size={14} color={c.primaryPressed} />
+                {approved && <ArrowRight size={14} color={c.primaryPressed} />}
               </View>
             </View>
           </View>
         </Panel>
       </Pressable>
 
-      {/* Active batch card OR Request rider CTA */}
+      {/* Active batch card OR Batch Queue Progress OR Request rider CTA */}
       {sellerActiveBatch ? (
         <ActiveBatchCard
           riderName={
             sellerActiveBatch.riderName
               ? `Rider ${sellerActiveBatch.riderName}`
-              : `${sellerActiveBatch.publicCode} • Matching rider`
+              : `${sellerActiveBatch.publicCode} • ${sellerActiveBatch.status === 'OFFERED' ? 'Offered to rider' : 'Matching rider'}`
           }
           deliveredCount={sellerActiveBatch.deliveredStops}
           totalCount={sellerActiveBatch.totalStops}
           onPress={() => showJobs('Active')}
         />
-      ) : createdCount >= minBatchOrders && approved ? (
+      ) : createdCount >= minBatchOrders ? (
         <Panel variant="tint">
           <T size={15} semibold>
-            {createdCount} orders ready for dispatch
+            {createdCount} orders ready for dispatch ({zoneName})
           </T>
           <Sub size={12}>
-            Group your created parcels into a zone batch and offer to an online
-            verified rider.
+            {approved
+              ? 'Group your created parcels into a zone batch and offer to an online verified rider.'
+              : 'Batch request unlocks after admin approves your company.'}
           </Sub>
           <B
-            title="Request rider batch"
+            title={
+              approved
+                ? 'Request rider batch'
+                : 'Request rider batch (awaiting approval)'
+            }
+            disabled={!approved}
             busy={busy}
             on={() =>
               void run(async () => {
@@ -278,6 +314,17 @@ export function SellerSummary() {
               }, 'Batch formed and offered to an eligible zone rider.')
             }
           />
+        </Panel>
+      ) : createdCount > 0 && approved ? (
+        <Panel variant="tint">
+          <T size={15} semibold>
+            {createdCount} of {minBatchOrders} orders queued in {zoneName}
+          </T>
+          <Sub size={12}>
+            Create {minBatchOrders - createdCount} more{' '}
+            {minBatchOrders - createdCount === 1 ? 'order' : 'orders'} in{' '}
+            {zoneName} to automatically form and offer a rider batch.
+          </Sub>
         </Panel>
       ) : null}
 

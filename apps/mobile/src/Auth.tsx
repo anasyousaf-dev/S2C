@@ -1,11 +1,19 @@
 import React, { useEffect, useState } from 'react';
 import { View, Keyboard, Pressable } from 'react-native';
 import { Image } from 'expo-image';
-import { Store, Bike, KeyRound, ShieldCheck } from 'lucide-react-native';
+import {
+  Store,
+  Bike,
+  KeyRound,
+  ShieldCheck,
+  Upload,
+  CheckCircle2,
+} from 'lucide-react-native';
 import { phone, type Fields } from '@s2c/shared';
 import { Welcome, Roles } from './Welcome';
 import { illustrations } from './illustrations';
 import { apiFetch, ApiRequestError } from './apiClient';
+import { pickImageFile, type PickedImage } from './imagePicker';
 import {
   B,
   Sub,
@@ -15,6 +23,7 @@ import {
   Select,
   Panel,
   HeroBanner,
+  StatusPill,
   useTheme,
   T,
 } from './ui';
@@ -30,15 +39,7 @@ import {
 } from './store';
 
 const VEHICLE_TYPES = ['Motorcycle', 'Bicycle', 'Car', 'Loader'];
-const FALLBACK_ZONE_NAMES = [
-  'Gulberg',
-  'DHA',
-  'Johar Town',
-  'Model Town',
-  'Bahria Town',
-  'Garden Town',
-  'Cantt',
-];
+const PAYOUT_METHODS = ['JazzCash', 'Easypaisa', 'Bank'];
 
 function maskPhone(raw?: string) {
   const digits = (raw || '').replace(/\D/g, '');
@@ -46,9 +47,104 @@ function maskPhone(raw?: string) {
   return `${digits.slice(0, 4)} •••• ${digits.slice(-3)}`;
 }
 
+function DocUploadRow({
+  label,
+  required,
+  picked,
+  errorText,
+  onPick,
+}: {
+  label: string;
+  required?: boolean;
+  picked: PickedImage | null;
+  errorText?: string;
+  onPick: () => void;
+}) {
+  const c = useTheme();
+  return (
+    <View style={{ gap: 6 }}>
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+        }}
+      >
+        <T size={13} semibold color={c.text}>
+          {label}
+          {required ? ' *' : ' (optional)'}
+        </T>
+        {picked ? (
+          <StatusPill value="Attached" toneOverride="success" />
+        ) : null}
+      </View>
+      <Pressable
+        accessibilityRole="button"
+        onPress={onPick}
+        style={({ pressed }) => ({
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 12,
+          padding: 12,
+          borderRadius: 12,
+          borderWidth: 1,
+          borderStyle: picked ? 'solid' : 'dashed',
+          borderColor: errorText
+            ? c.danger
+            : picked
+              ? c.primary
+              : c.inputBorder,
+          backgroundColor: picked
+            ? c.primaryTintBg
+            : pressed
+              ? c.primarySoft
+              : c.inputFill,
+        })}
+      >
+        {picked ? (
+          <Image
+            source={{ uri: picked.base64 }}
+            contentFit="cover"
+            style={{ width: 44, height: 36, borderRadius: 8 }}
+          />
+        ) : (
+          <View
+            style={{
+              width: 36,
+              height: 36,
+              borderRadius: 10,
+              backgroundColor: c.primarySoft,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <Upload size={16} color={c.primaryPressed} />
+          </View>
+        )}
+        <View style={{ flex: 1 }}>
+          <T size={13} semibold color={c.text}>
+            {picked ? picked.name : `Upload ${label}`}
+          </T>
+          <Sub size={11}>
+            {picked
+              ? `${Math.round(picked.sizeBytes / 1024)} KB • Tap to replace`
+              : 'JPG, PNG or WebP (max 5 MB)'}
+          </Sub>
+        </View>
+        {picked && <CheckCircle2 size={18} color={c.success} />}
+      </Pressable>
+      {errorText ? (
+        <T size={12} color={c.danger}>
+          {errorText}
+        </T>
+      ) : null}
+    </View>
+  );
+}
+
 export function Auth() {
   const c = useTheme();
-  const { page, f, step, busy, error, zones, devOtp } = useApp();
+  const { page, f, step, busy, error, zones, devOtp, apiTestMode } = useApp();
   const rider = f.Role === 'Rider';
   const register = page === 'Register';
   const login = page === 'Sign in';
@@ -56,9 +152,12 @@ export function Auth() {
   const [fieldErrors, setFieldErrors] = useState<Fields>({});
   const [resendSeconds, setResendSeconds] = useState(30);
 
-  const zoneOptions = zones.length
-    ? zones.map((z) => z.name)
-    : FALLBACK_ZONE_NAMES;
+  const [cnicFront, setCnicFront] = useState<PickedImage | null>(null);
+  const [cnicBack, setCnicBack] = useState<PickedImage | null>(null);
+  const [licencePhoto, setLicencePhoto] = useState<PickedImage | null>(null);
+  const [vehiclePhoto, setVehiclePhoto] = useState<PickedImage | null>(null);
+
+  const zoneOptions = zones.map((z) => z.name);
 
   useEffect(() => {
     setFieldErrors({});
@@ -87,6 +186,30 @@ export function Auth() {
     }
   }
 
+  async function pickDoc(
+    key: string,
+    setter: (img: PickedImage | null) => void,
+  ) {
+    try {
+      const picked = await pickImageFile();
+      if (picked) {
+        setter(picked);
+        if (fieldErrors[key]) {
+          setFieldErrors((prev) => {
+            const next = { ...prev };
+            delete next[key];
+            return next;
+          });
+        }
+      }
+    } catch (err) {
+      setFieldErrors((prev) => ({
+        ...prev,
+        [key]: err instanceof Error ? err.message : 'Invalid image file.',
+      }));
+    }
+  }
+
   function validate(): boolean {
     const errs: Fields = {};
     if (login) {
@@ -104,9 +227,39 @@ export function Auth() {
       if (!f.Password?.trim()) errs.Password = 'Create a password.';
       else if (f.Password.length < 6)
         errs.Password = 'Password must be at least 6 characters.';
+      if (!f.Zone?.trim()) errs.Zone = 'Select your Lahore zone.';
+
       if (rider) {
         if (!f.Vehicle?.trim()) errs.Vehicle = 'Select your vehicle type.';
-        if (!f.Zone?.trim()) errs.Zone = 'Select your Lahore zone.';
+        const cnicDigits = (f.CNIC || '').replace(/\D/g, '');
+        if (cnicDigits && !/^\d{13}$/.test(cnicDigits)) {
+          errs.CNIC = 'CNIC must be 13 digits (e.g. 35202-1234567-1).';
+        } else if (!cnicDigits && !apiTestMode) {
+          errs.CNIC = 'Enter your 13-digit CNIC number.';
+        }
+
+        const plate = (f.Plate || '').trim();
+        if (plate && !/^[A-Za-z]{2,4}[-\s]?\d{1,5}$/.test(plate)) {
+          errs.Plate = 'Enter a valid plate number (e.g. LED-4821).';
+        } else if (!plate && !apiTestMode) {
+          errs.Plate = 'Enter your vehicle plate number.';
+        }
+
+        if (!f.Licence?.trim() && !apiTestMode) {
+          errs.Licence = 'Enter your driving licence number.';
+        }
+        if (!f.PayoutAccount?.trim() && !apiTestMode) {
+          errs.PayoutAccount = 'Enter your JazzCash, Easypaisa or bank account.';
+        }
+        if (!cnicFront && !apiTestMode) {
+          errs.cnicFront = 'Upload your CNIC front photo.';
+        }
+        if (!cnicBack && !apiTestMode) {
+          errs.cnicBack = 'Upload your CNIC back photo.';
+        }
+        if (!licencePhoto && !apiTestMode) {
+          errs.licencePhoto = 'Upload your driving licence photo.';
+        }
       } else {
         if (!f.Business?.trim())
           errs.Business = 'Enter your store or company name.';
@@ -187,15 +340,23 @@ export function Auth() {
             name: f.Name.trim(),
             phone: f.Phone.trim(),
             password: f.Password,
+            zoneId: selectedZone?.id || f.Zone,
             ...(apiRole === 'SELLER'
               ? {
                   businessName: f.Business.trim(),
                   pickupAddress: f['Pickup address'].trim(),
-                  zoneId: selectedZone?.id || f.Zone || undefined,
                 }
               : {
                   vehicleType: f.Vehicle.trim(),
-                  zoneId: selectedZone?.id || f.Zone || undefined,
+                  vehicleNumber: f.Plate?.trim() || undefined,
+                  cnic: f.CNIC?.trim() || undefined,
+                  licenceNumber: f.Licence?.trim() || undefined,
+                  payoutMethod: f.PayoutMethod || 'JazzCash',
+                  payoutAccountNumber: f.PayoutAccount?.trim() || undefined,
+                  cnicFrontBase64: cnicFront?.base64,
+                  cnicBackBase64: cnicBack?.base64,
+                  licencePhotoBase64: licencePhoto?.base64,
+                  vehiclePhotoBase64: vehiclePhoto?.base64,
                 }),
           },
         });
@@ -247,7 +408,6 @@ export function Auth() {
         return;
       }
 
-      // Forgot password step 1: request OTP
       const forgotRes = await apiFetch<{ otp?: { devOtp?: string } }>(
         '/auth/forgot-password',
         {
@@ -341,16 +501,24 @@ export function Auth() {
       {register && (
         <>
           <HeroBanner
-            source={illustrations.registerBanner}
-            height={164}
-            alt="Small shop owner packing cardboard parcels at a Lahore store counter"
+            source={
+              rider ? illustrations.riderHomeBanner : illustrations.registerBanner
+            }
+            height={156}
+            alt={
+              rider
+                ? 'Lahore courier rider onboarding'
+                : 'Small shop owner packing cardboard parcels at a Lahore store counter'
+            }
           />
           <View style={{ gap: 4 }}>
             <T size={22} bold>
               {`${f.Role || 'Seller'} registration`}
             </T>
             <Sub size={14}>
-              Create your S2C account to start delivering in Lahore.
+              {rider
+                ? 'Complete your zone, vehicle, and identity documents for admin verification.'
+                : 'Register your Lahore store and select your pickup zone.'}
             </Sub>
           </View>
         </>
@@ -476,11 +644,34 @@ export function Auth() {
               errorText={fieldErrors.Password}
               on={(v) => updateField('Password', v)}
             />
+
+            {/* Required Lahore Zone Select for BOTH Seller and Rider */}
+            <View style={{ gap: 6 }}>
+              <T size={14} semibold>
+                {rider ? 'Lahore delivery zone *' : 'Lahore pickup zone *'}
+              </T>
+              <Select
+                label="Zone"
+                value={f.Zone || ''}
+                values={
+                  zoneOptions.length
+                    ? zoneOptions
+                    : ['Gulberg', 'DHA', 'Johar Town', 'Model Town']
+                }
+                on={(v) => updateField('Zone', v)}
+              />
+              {fieldErrors.Zone ? (
+                <T size={12} color={c.danger}>
+                  {fieldErrors.Zone}
+                </T>
+              ) : null}
+            </View>
+
             {rider ? (
               <>
                 <View style={{ gap: 6 }}>
                   <T size={14} semibold>
-                    Vehicle type
+                    Vehicle type *
                   </T>
                   <Select
                     label="Vehicle"
@@ -494,21 +685,118 @@ export function Auth() {
                     </T>
                   ) : null}
                 </View>
-                <View style={{ gap: 6 }}>
-                  <T size={14} semibold>
-                    City zone
+
+                <Input
+                  label="Vehicle plate number"
+                  variant="auth"
+                  placeholder="LED-4821"
+                  value={f.Plate || ''}
+                  errorText={fieldErrors.Plate}
+                  on={(v) => updateField('Plate', v)}
+                />
+
+                <View
+                  style={{
+                    borderTopWidth: 1,
+                    borderColor: c.border,
+                    paddingTop: 12,
+                    gap: 12,
+                  }}
+                >
+                  <View
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                    }}
+                  >
+                    <T size={15} semibold>
+                      Identity & licence verification
+                    </T>
+                    {apiTestMode && (
+                      <StatusPill
+                        value="TEST_MODE: optional"
+                        toneOverride="warning"
+                      />
+                    )}
+                  </View>
+
+                  <Input
+                    label="CNIC number (13 digits)"
+                    variant="auth"
+                    placeholder="35202-1234567-1"
+                    value={f.CNIC || ''}
+                    errorText={fieldErrors.CNIC}
+                    on={(v) => updateField('CNIC', v)}
+                  />
+
+                  <DocUploadRow
+                    label="CNIC front photo"
+                    required={!apiTestMode}
+                    picked={cnicFront}
+                    errorText={fieldErrors.cnicFront}
+                    onPick={() => void pickDoc('cnicFront', setCnicFront)}
+                  />
+
+                  <DocUploadRow
+                    label="CNIC back photo"
+                    required={!apiTestMode}
+                    picked={cnicBack}
+                    errorText={fieldErrors.cnicBack}
+                    onPick={() => void pickDoc('cnicBack', setCnicBack)}
+                  />
+
+                  <Input
+                    label="Driving licence number"
+                    variant="auth"
+                    placeholder="LHR-DL-123456"
+                    value={f.Licence || ''}
+                    errorText={fieldErrors.Licence}
+                    on={(v) => updateField('Licence', v)}
+                  />
+
+                  <DocUploadRow
+                    label="Driving licence photo"
+                    required={!apiTestMode}
+                    picked={licencePhoto}
+                    errorText={fieldErrors.licencePhoto}
+                    onPick={() => void pickDoc('licencePhoto', setLicencePhoto)}
+                  />
+
+                  <DocUploadRow
+                    label="Vehicle photo"
+                    required={false}
+                    picked={vehiclePhoto}
+                    errorText={fieldErrors.vehiclePhoto}
+                    onPick={() => void pickDoc('vehiclePhoto', setVehiclePhoto)}
+                  />
+                </View>
+
+                <View
+                  style={{
+                    borderTopWidth: 1,
+                    borderColor: c.border,
+                    paddingTop: 12,
+                    gap: 10,
+                  }}
+                >
+                  <T size={15} semibold>
+                    Daily payout account
                   </T>
                   <Select
-                    label="Zone"
-                    value={f.Zone || ''}
-                    values={zoneOptions}
-                    on={(v) => updateField('Zone', v)}
+                    label="Payout channel"
+                    value={f.PayoutMethod || 'JazzCash'}
+                    values={PAYOUT_METHODS}
+                    on={(v) => updateField('PayoutMethod', v)}
                   />
-                  {fieldErrors.Zone ? (
-                    <T size={12} color={c.danger}>
-                      {fieldErrors.Zone}
-                    </T>
-                  ) : null}
+                  <Input
+                    label="JazzCash / Easypaisa / Bank IBAN"
+                    variant="auth"
+                    placeholder="03XX XXXXXXX or IBAN"
+                    value={f.PayoutAccount || ''}
+                    errorText={fieldErrors.PayoutAccount}
+                    on={(v) => updateField('PayoutAccount', v)}
+                  />
                 </View>
               </>
             ) : (
@@ -529,19 +817,9 @@ export function Auth() {
                   errorText={fieldErrors['Pickup address']}
                   on={(v) => updateField('Pickup address', v)}
                 />
-                <View style={{ gap: 6 }}>
-                  <T size={14} semibold>
-                    Pickup zone
-                  </T>
-                  <Select
-                    label="Zone"
-                    value={f.Zone || ''}
-                    values={zoneOptions}
-                    on={(v) => updateField('Zone', v)}
-                  />
-                </View>
               </>
             )}
+
             <View style={{ gap: 4 }}>
               <Check
                 title="I agree to S2C Terms and Privacy Policy"

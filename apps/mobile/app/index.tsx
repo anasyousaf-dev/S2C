@@ -245,9 +245,33 @@ export default function Root() {
           running = false;
         });
     };
-    const interval = setInterval(sync, 15000);
-    const disconnectSocket = subscribeLive(sync, (v) =>
-      patch({ offline: !v && !network }),
+
+    // 5-second polling fallback ONLY when Socket.IO is disconnected
+    let fallbackTimer: ReturnType<typeof setInterval> | null = null;
+    const startFallback = () => {
+      if (!fallbackTimer) {
+        fallbackTimer = setInterval(sync, 5000);
+      }
+    };
+    const stopFallback = () => {
+      if (fallbackTimer) {
+        clearInterval(fallbackTimer);
+        fallbackTimer = null;
+      }
+    };
+
+    startFallback();
+    const disconnectSocket = subscribeLive(
+      () => sync(),
+      (connected) => {
+        if (connected) {
+          stopFallback();
+          patch({ offline: false });
+          sync();
+        } else {
+          startFallback();
+        }
+      },
     );
     const listener = AppState.addEventListener('change', (s) => {
       if (s === 'active') sync();
@@ -255,10 +279,22 @@ export default function Root() {
     return () => {
       controller.abort();
       disconnectSocket();
-      clearInterval(interval);
+      stopFallback();
       listener.remove();
     };
-  }, [signed, network]);
+  }, [signed]);
+
+  // Refetch live state when returning to key operational tabs
+  useEffect(() => {
+    if (!signed) return;
+    if (
+      ['Home', 'Batch route', 'Deliveries', 'Payments', 'Earnings', 'Profile'].includes(
+        page,
+      )
+    ) {
+      void refresh().catch(() => undefined);
+    }
+  }, [page, signed]);
 
   const sellerTabs = [
     { key: 'Home', label: 'Home', Icon: House },
@@ -473,26 +509,44 @@ export default function Root() {
                 const tintColor = isSelected ? c.primary : c.textSecondary;
 
                 if ('isCenter' in tab && tab.isCenter) {
+                  const sellerBlocked =
+                    seller && !user?.sellerProfile?.approved;
                   return (
                     <Pressable
                       key={tab.key}
                       accessibilityRole="tab"
                       accessibilityLabel="Create order"
+                      accessibilityState={{ disabled: busy || sellerBlocked }}
                       disabled={busy}
-                      onPress={() => startBooking()}
+                      onPress={() => {
+                        if (sellerBlocked) {
+                          patch({
+                            error:
+                              'Your company is waiting for approval. You can create orders after admin approval.',
+                          });
+                          return;
+                        }
+                        startBooking();
+                      }}
                       style={({ pressed }) => ({
                         width: 52,
                         height: 52,
                         borderRadius: 999,
-                        backgroundColor: pressed
-                          ? c.primaryPressed
-                          : c.primary,
+                        backgroundColor: sellerBlocked
+                          ? c.border
+                          : pressed
+                            ? c.primaryPressed
+                            : c.primary,
                         alignItems: 'center',
                         justifyContent: 'center',
                         marginTop: -16,
                       })}
                     >
-                      <Plus size={26} color={c.onPrimary} strokeWidth={2.5} />
+                      <Plus
+                        size={26}
+                        color={sellerBlocked ? c.textSecondary : c.onPrimary}
+                        strokeWidth={2.5}
+                      />
                     </Pressable>
                   );
                 }

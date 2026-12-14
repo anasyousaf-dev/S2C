@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { OtpPurpose, UserRole, UserStatus } from '@prisma/client';
 import { z } from 'zod';
+import { isTestMode } from '../config';
 import { prisma } from '../lib/prisma';
 import { AppError, asyncHandler } from '../lib/errors';
 import {
@@ -14,10 +15,56 @@ import {
   verifyRefreshToken,
 } from '../lib/auth';
 import { issueOtp, verifyOtpCode } from '../lib/otp';
-import { resolveZoneForPoint } from '../lib/geo';
-import { computeRiderLimit } from '../lib/ledger';
+import { imageUpload, saveUploadedImage } from '../lib/uploads';
+import { emitAccountUpdated } from '../lib/socket';
+import { offerWaitingBatchesForRider } from '../services/batchService';
 
 export const authRouter = Router();
+
+const registerUpload = imageUpload.fields([
+  { name: 'cnicFront', maxCount: 1 },
+  { name: 'cnicBack', maxCount: 1 },
+  { name: 'licencePhoto', maxCount: 1 },
+  { name: 'vehiclePhoto', maxCount: 1 },
+]);
+
+function normalizeCnic(raw?: string): string {
+  return (raw || '').replace(/\D/g, '');
+}
+
+function isValidPlate(raw?: string): boolean {
+  return /^[A-Za-z]{2,4}[-\s]?\d{1,5}$/.test((raw || '').trim());
+}
+
+async function resolveStrictZone(zoneInput?: string | null) {
+  const zones = await prisma.zone.findMany({
+    where: { active: true },
+    orderBy: { createdAt: 'asc' },
+  });
+  if (zones.length === 0) {
+    throw new AppError(500, 'No active Lahore zones configured', 'NO_ZONES');
+  }
+  if (zoneInput && zoneInput.trim()) {
+    const q = zoneInput.trim().toLowerCase();
+    const match = zones.find(
+      (z) =>
+        z.id === zoneInput.trim() ||
+        z.slug.toLowerCase() === q ||
+        z.name.toLowerCase() === q,
+    );
+    if (!match) {
+      throw new AppError(400, 'Select a valid Lahore delivery zone', 'INVALID_ZONE');
+    }
+    return match;
+  }
+  if (isTestMode()) {
+    console.warn(
+      `[TEST_MODE] zoneId missing on registration; defaulting to ${zones[0].name}`,
+    );
+    return zones[0];
+  }
+  throw new AppError(400, 'Select your Lahore delivery zone', 'ZONE_REQUIRED');
+}
 
 const registerSchema = z.object({
   role: z.enum(['SELLER', 'RIDER']),
@@ -27,24 +74,36 @@ const registerSchema = z.object({
     .trim()
     .refine(isValidPakistanPhone, 'Enter a valid Pakistani phone number (03XX-XXXXXXX)'),
   password: z.string().min(6, 'Password must be at least 6 characters').max(128),
+  zoneId: z.string().trim().optional(),
   // Seller fields
   businessName: z.string().trim().min(2).max(120).optional(),
   pickupAddress: z.string().trim().min(4).max(240).optional(),
-  pickupLat: z.number().min(-90).max(90).optional(),
-  pickupLng: z.number().min(-180).max(180).optional(),
+  pickupLat: z.coerce.number().min(-90).max(90).optional(),
+  pickupLng: z.coerce.number().min(-180).max(180).optional(),
   // Rider fields
   vehicleType: z.string().trim().min(2).max(60).optional(),
   vehicleNumber: z.string().trim().max(40).optional(),
   cnic: z.string().trim().max(30).optional(),
+  licenceNumber: z.string().trim().max(60).optional(),
   licenceInfo: z.string().trim().max(60).optional(),
-  zoneId: z.string().trim().optional(),
+  payoutMethod: z.string().trim().max(40).optional(),
+  payoutAccountTitle: z.string().trim().max(120).optional(),
+  payoutAccountNumber: z.string().trim().max(60).optional(),
+  // Optional base64 image uploads for JSON clients
+  cnicFrontBase64: z.string().optional(),
+  cnicBackBase64: z.string().optional(),
+  licencePhotoBase64: z.string().optional(),
+  vehiclePhotoBase64: z.string().optional(),
 });
 
 authRouter.post(
   '/register',
+  registerUpload,
   asyncHandler(async (req, res) => {
     const body = registerSchema.parse(req.body);
     const phone = normalizePhone(body.phone);
+    const testMode = isTestMode();
+    const files = (req.files || {}) as Record<string, Express.Multer.File[]>;
 
     if (body.role === 'SELLER' && (!body.businessName || !body.pickupAddress)) {
       throw new AppError(
@@ -59,6 +118,102 @@ authRouter.post(
         'Vehicle type is required for rider accounts',
         'RIDER_FIELDS_REQUIRED',
       );
+    }
+
+    const zone = await resolveStrictZone(body.zoneId);
+
+    // Rider KYC & onboarding validations
+    let cleanedCnic: string | null = null;
+    const licenceNum = (body.licenceNumber || body.licenceInfo || '').trim();
+    const plateNum = (body.vehicleNumber || '').trim();
+    const payoutNum = (body.payoutAccountNumber || '').trim();
+    const payoutMethod = (body.payoutMethod || '').trim();
+
+    if (body.role === 'RIDER') {
+      if (body.cnic && body.cnic.trim()) {
+        cleanedCnic = normalizeCnic(body.cnic);
+        if (!/^\d{13}$/.test(cleanedCnic)) {
+          throw new AppError(
+            400,
+            'CNIC must be exactly 13 digits (e.g. 35202-1234567-1)',
+            'CNIC_INVALID',
+          );
+        }
+      } else if (!testMode) {
+        throw new AppError(
+          400,
+          '13-digit CNIC number is required for rider registration',
+          'CNIC_REQUIRED',
+        );
+      } else {
+        console.warn(`[TEST_MODE] Rider registration skipping CNIC for ${phone}`);
+      }
+
+      if (plateNum) {
+        if (!isValidPlate(plateNum)) {
+          throw new AppError(
+            400,
+            'Enter a valid vehicle plate number (e.g. LED-4821)',
+            'VEHICLE_PLATE_INVALID',
+          );
+        }
+      } else if (!testMode) {
+        throw new AppError(
+          400,
+          'Vehicle plate number is required (e.g. LED-4821)',
+          'VEHICLE_PLATE_REQUIRED',
+        );
+      } else {
+        console.warn(`[TEST_MODE] Rider registration skipping vehicle plate for ${phone}`);
+      }
+
+      if (!licenceNum) {
+        if (!testMode) {
+          throw new AppError(
+            400,
+            'Driving licence number is required for rider registration',
+            'LICENCE_REQUIRED',
+          );
+        }
+        console.warn(`[TEST_MODE] Rider registration skipping licence number for ${phone}`);
+      }
+
+      if (!payoutNum) {
+        if (!testMode) {
+          throw new AppError(
+            400,
+            'Bank / JazzCash / Easypaisa payout account is required',
+            'PAYOUT_DETAILS_REQUIRED',
+          );
+        }
+        console.warn(`[TEST_MODE] Rider registration skipping payout details for ${phone}`);
+      }
+
+      const hasCnicFront = Boolean(files.cnicFront?.[0] || body.cnicFrontBase64?.trim());
+      const hasCnicBack = Boolean(files.cnicBack?.[0] || body.cnicBackBase64?.trim());
+      const hasLicencePhoto = Boolean(files.licencePhoto?.[0] || body.licencePhotoBase64?.trim());
+
+      if (!hasCnicFront || !hasCnicBack) {
+        if (!testMode) {
+          throw new AppError(
+            400,
+            'CNIC front and back photos are required for rider registration',
+            'CNIC_PHOTOS_REQUIRED',
+          );
+        }
+        console.warn(`[TEST_MODE] Rider registration skipping CNIC photos for ${phone}`);
+      }
+
+      if (!hasLicencePhoto) {
+        if (!testMode) {
+          throw new AppError(
+            400,
+            'Driving licence photo is required for rider registration',
+            'LICENCE_PHOTO_REQUIRED',
+          );
+        }
+        console.warn(`[TEST_MODE] Rider registration skipping licence photo for ${phone}`);
+      }
     }
 
     const existing = await prisma.user.findUnique({ where: { phone } });
@@ -78,13 +233,47 @@ authRouter.post(
       throw new AppError(409, 'An account with this phone number already exists', 'PHONE_EXISTS');
     }
 
+    // Save any uploaded rider KYC images via storage abstraction
+    const cnicFrontPath =
+      body.role === 'RIDER'
+        ? await saveUploadedImage(
+            'documents',
+            `cnic-front-${phone}`,
+            files.cnicFront?.[0],
+            body.cnicFrontBase64,
+          )
+        : null;
+    const cnicBackPath =
+      body.role === 'RIDER'
+        ? await saveUploadedImage(
+            'documents',
+            `cnic-back-${phone}`,
+            files.cnicBack?.[0],
+            body.cnicBackBase64,
+          )
+        : null;
+    const licencePhotoPath =
+      body.role === 'RIDER'
+        ? await saveUploadedImage(
+            'documents',
+            `licence-${phone}`,
+            files.licencePhoto?.[0],
+            body.licencePhotoBase64,
+          )
+        : null;
+    const vehiclePhotoPath =
+      body.role === 'RIDER'
+        ? await saveUploadedImage(
+            'documents',
+            `vehicle-${phone}`,
+            files.vehiclePhoto?.[0],
+            body.vehiclePhotoBase64,
+          )
+        : null;
+
     const passwordHash = await hashPassword(body.password);
-    const defaultLat = body.pickupLat ?? 31.5101;
-    const defaultLng = body.pickupLng ?? 74.344;
-    const zone = await resolveZoneForPoint(
-      { lat: defaultLat, lng: defaultLng },
-      body.zoneId,
-    );
+    const defaultLat = body.pickupLat ?? zone.centerLat;
+    const defaultLng = body.pickupLng ?? zone.centerLng;
 
     const user = await prisma.$transaction(async (tx) => {
       const created = await tx.user.create({
@@ -114,9 +303,17 @@ authRouter.post(
           data: {
             userId: created.id,
             vehicleType: body.vehicleType!,
-            vehicleNumber: body.vehicleNumber || null,
-            cnic: body.cnic || null,
-            licenceInfo: body.licenceInfo || null,
+            vehicleNumber: plateNum || null,
+            cnic: cleanedCnic,
+            cnicFrontPath,
+            cnicBackPath,
+            licenceInfo: licenceNum || null,
+            licenceNumber: licenceNum || null,
+            licencePhotoPath,
+            vehiclePhotoPath,
+            payoutMethod: payoutMethod || (payoutNum ? 'JazzCash' : null),
+            payoutAccountTitle: body.payoutAccountTitle || body.name,
+            payoutAccountNumber: payoutNum || null,
             zoneId: zone.id,
             online: false,
             approved: false,
@@ -203,6 +400,7 @@ authRouter.post(
         : user;
 
     const tokens = await issueSessionTokens(activated);
+    emitAccountUpdated(activated.id, { status: activated.status });
 
     res.json({
       verified: true,
@@ -365,11 +563,9 @@ authRouter.get(
         riderProfile: { include: { zone: true } },
       },
     });
-    const depositLimit =
-      user.role === UserRole.RIDER ? await computeRiderLimit(user.id) : null;
     res.json({
       user: sanitizeUser(user),
-      ...(depositLimit ? { depositLimit } : {}),
+      testMode: isTestMode(),
     });
   }),
 );
@@ -386,6 +582,7 @@ const updateProfileSchema = z.object({
   vehicleType: z.string().trim().max(60).optional(),
   vehicleNumber: z.string().trim().max(40).optional(),
   cnic: z.string().trim().max(30).optional(),
+  licenceNumber: z.string().trim().max(60).optional(),
   licenceInfo: z.string().trim().max(60).optional(),
   zoneId: z.string().trim().optional(),
 });
@@ -395,6 +592,14 @@ authRouter.patch(
   requireAuth,
   asyncHandler(async (req, res) => {
     const body = updateProfileSchema.parse(req.body);
+    let resolvedZoneId: string | undefined;
+    let resolvedZoneCenter: { lat: number; lng: number } | undefined;
+    if (body.zoneId) {
+      const zObj = await resolveStrictZone(body.zoneId);
+      resolvedZoneId = zObj.id;
+      resolvedZoneCenter = { lat: zObj.centerLat, lng: zObj.centerLng };
+    }
+
     if (body.name) {
       await prisma.user.update({
         where: { id: req.user!.id },
@@ -408,25 +613,47 @@ authRouter.patch(
         data: {
           ...(body.businessName ? { businessName: body.businessName } : {}),
           ...(body.pickupAddress ? { pickupAddress: body.pickupAddress } : {}),
-          ...(body.pickupLat !== undefined ? { pickupLat: body.pickupLat } : {}),
-          ...(body.pickupLng !== undefined ? { pickupLng: body.pickupLng } : {}),
+          ...(body.pickupLat !== undefined
+            ? { pickupLat: body.pickupLat }
+            : resolvedZoneCenter
+              ? { pickupLat: resolvedZoneCenter.lat }
+              : {}),
+          ...(body.pickupLng !== undefined
+            ? { pickupLng: body.pickupLng }
+            : resolvedZoneCenter
+              ? { pickupLng: resolvedZoneCenter.lng }
+              : {}),
           ...(body.payoutMethod !== undefined ? { payoutMethod: body.payoutMethod } : {}),
           ...(body.payoutAccountTitle !== undefined ? { payoutAccountTitle: body.payoutAccountTitle } : {}),
           ...(body.payoutAccountNumber !== undefined ? { payoutAccountNumber: body.payoutAccountNumber } : {}),
-          ...(body.zoneId ? { zoneId: body.zoneId } : {}),
+          ...(resolvedZoneId ? { zoneId: resolvedZoneId } : {}),
         },
       });
     } else if (req.user!.role === UserRole.RIDER) {
+      if (body.cnic && !/^\d{13}$/.test(normalizeCnic(body.cnic))) {
+        throw new AppError(400, 'CNIC must be 13 digits', 'CNIC_INVALID');
+      }
+      if (body.vehicleNumber && !isValidPlate(body.vehicleNumber)) {
+        throw new AppError(400, 'Enter a valid vehicle plate (e.g. LED-4821)', 'VEHICLE_PLATE_INVALID');
+      }
+      const lic = body.licenceNumber ?? body.licenceInfo;
       await prisma.riderProfile.update({
         where: { userId: req.user!.id },
         data: {
           ...(body.vehicleType ? { vehicleType: body.vehicleType } : {}),
           ...(body.vehicleNumber !== undefined ? { vehicleNumber: body.vehicleNumber } : {}),
-          ...(body.cnic !== undefined ? { cnic: body.cnic } : {}),
-          ...(body.licenceInfo !== undefined ? { licenceInfo: body.licenceInfo } : {}),
-          ...(body.zoneId ? { zoneId: body.zoneId } : {}),
+          ...(body.cnic !== undefined ? { cnic: normalizeCnic(body.cnic) } : {}),
+          ...(lic !== undefined ? { licenceInfo: lic, licenceNumber: lic } : {}),
+          ...(body.payoutMethod !== undefined ? { payoutMethod: body.payoutMethod } : {}),
+          ...(body.payoutAccountTitle !== undefined ? { payoutAccountTitle: body.payoutAccountTitle } : {}),
+          ...(body.payoutAccountNumber !== undefined ? { payoutAccountNumber: body.payoutAccountNumber } : {}),
+          ...(resolvedZoneId ? { zoneId: resolvedZoneId } : {}),
         },
       });
+
+      if (resolvedZoneId) {
+        await offerWaitingBatchesForRider(req.user!.id).catch(() => undefined);
+      }
     }
 
     const updated = await prisma.user.findUniqueOrThrow({
@@ -436,6 +663,7 @@ authRouter.patch(
         riderProfile: { include: { zone: true } },
       },
     });
+    emitAccountUpdated(updated.id, { zoneUpdated: Boolean(resolvedZoneId) });
     res.json({ user: sanitizeUser(updated) });
   }),
 );
@@ -449,9 +677,10 @@ function sanitizeUser<
     status: UserStatus;
     createdAt: Date;
     sellerProfile?: unknown;
-    riderProfile?: unknown;
+    riderProfile?: Record<string, unknown> | null;
   },
 >(user: T) {
+  const rp = user.riderProfile as Record<string, unknown> | null | undefined;
   return {
     id: user.id,
     role: user.role,
@@ -460,6 +689,18 @@ function sanitizeUser<
     status: user.status,
     createdAt: user.createdAt,
     sellerProfile: user.sellerProfile ?? null,
-    riderProfile: user.riderProfile ?? null,
+    riderProfile: rp
+      ? {
+          ...rp,
+          hasCnicFront: Boolean(rp.cnicFrontPath),
+          hasCnicBack: Boolean(rp.cnicBackPath),
+          hasLicencePhoto: Boolean(rp.licencePhotoPath),
+          hasVehiclePhoto: Boolean(rp.vehiclePhotoPath),
+          cnicFrontPath: undefined,
+          cnicBackPath: undefined,
+          licencePhotoPath: undefined,
+          vehiclePhotoPath: undefined,
+        }
+      : null,
   };
 }

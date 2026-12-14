@@ -6,6 +6,7 @@ import {
   StopStatus,
 } from '@prisma/client';
 import { prisma } from './prisma';
+import { emitNotificationNew, emitWalletUpdated } from './socket';
 
 type DbClient = Prisma.TransactionClient | typeof prisma;
 
@@ -58,6 +59,14 @@ export async function postLedgerEntry(
       where: { riderId: input.userId },
       update: { balancePaisa: balance, limitPaisa: balance },
       create: { riderId: input.userId, balancePaisa: balance, limitPaisa: balance },
+    });
+  }
+
+  if (input.userId) {
+    emitWalletUpdated(input.userId, {
+      accountType: input.accountType,
+      type: input.type,
+      amountPaisa: entry.amountPaisa,
     });
   }
 
@@ -231,7 +240,16 @@ export async function notifyUser(
   referenceId?: string,
   tx: DbClient = prisma,
 ) {
-  return tx.notification.create({
+  const created = await tx.notification.create({
     data: { userId, title, body, referenceType, referenceId },
   });
+  emitNotificationNew(userId, {
+    id: created.id,
+    title: created.title,
+    body: created.body,
+    referenceType: created.referenceType,
+    referenceId: created.referenceId,
+    createdAt: created.createdAt,
+  });
+  return created;
 }

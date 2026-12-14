@@ -3,6 +3,7 @@ import { Fields } from '@s2c/shared';
 import {
   apiFetch,
   connectSocket,
+  disconnectSocket,
   getStoredToken,
   projectStopsToMap,
   saveSessionTokens,
@@ -53,6 +54,8 @@ const initial = {
   busy: false,
   loadingData: false,
   offline: false,
+  socketConnected: false,
+  apiTestMode: false,
   step: 0,
   themeMode: 'Light' as 'Light' | 'Dark',
 };
@@ -65,7 +68,14 @@ let generation = 0;
 
 export function reset(message = '') {
   generation++;
-  patch({ ...initial, zones: get().zones, themeMode: get().themeMode, message });
+  disconnectSocket();
+  patch({
+    ...initial,
+    zones: get().zones,
+    apiTestMode: get().apiTestMode,
+    themeMode: get().themeMode,
+    message,
+  });
 }
 
 setUnauthorizedHandler(() => {
@@ -120,8 +130,13 @@ export function openStop(stopIndex: number) {
 
 export async function loadZones() {
   try {
-    const res = await apiFetch<{ zones: ApiZone[] }>('/zones', { skipAuth: true });
-    patch({ zones: res.zones });
+    const [zRes, hRes] = await Promise.all([
+      apiFetch<{ zones: ApiZone[] }>('/zones', { skipAuth: true }),
+      apiFetch<{ testMode?: boolean }>('/health', { skipAuth: true }).catch(
+        () => ({ testMode: false }),
+      ),
+    ]);
+    patch({ zones: zRes.zones, apiTestMode: Boolean(hRes.testMode) });
   } catch {
     // Keep any previously loaded zones
   }
@@ -131,8 +146,14 @@ export async function refresh(signal?: AbortSignal) {
   const current = ++generation;
   patch({ loadingData: true });
   try {
-    const meRes = await apiFetch<{ user: ApiUser }>('/auth/me', { signal });
+    const meRes = await apiFetch<{ user: ApiUser; testMode?: boolean }>(
+      '/auth/me',
+      { signal },
+    );
     const user = meRes.user;
+    if (meRes.testMode !== undefined) {
+      patch({ apiTestMode: Boolean(meRes.testMode) });
+    }
     if (!['SELLER', 'RIDER'].includes(user.role)) {
       await saveSessionTokens();
       reset('Use the S2C Admin Console for admin accounts.');
@@ -228,8 +249,14 @@ export function toggleTheme() {
 }
 
 export function subscribeLive(
-  onRefresh: () => void,
+  onRefresh: (eventName?: string) => void,
   onConnection: (online: boolean) => void,
 ) {
-  return connectSocket(onRefresh, onConnection);
+  return connectSocket(
+    (evt) => onRefresh(evt),
+    (connected) => {
+      patch({ socketConnected: connected });
+      onConnection(connected);
+    },
+  );
 }

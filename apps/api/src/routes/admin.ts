@@ -13,10 +13,11 @@ import {
   UserRole,
 } from '@prisma/client';
 import { z } from 'zod';
+import { config } from '../config';
 import { prisma, getSettingNumber, getSettingsMap } from '../lib/prisma';
 import { AppError, asyncHandler } from '../lib/errors';
 import { requireAuth, requireRole } from '../lib/auth';
-import { storage } from '../lib/storage';
+import { emitAccountUpdated } from '../lib/socket';
 import {
   computeRiderLimit,
   getSellerCodBalance,
@@ -238,13 +239,40 @@ adminRouter.get(
     const enriched = await Promise.all(
       riders.map(async (r) => {
         const limit = await computeRiderLimit(r.id);
+        const p = r.riderProfile;
         return {
           id: r.id,
           name: r.name,
           phone: r.phone,
           status: r.status,
           createdAt: r.createdAt,
-          profile: r.riderProfile,
+          profile: p
+            ? {
+                ...p,
+                hasCnicFront: Boolean(p.cnicFrontPath),
+                hasCnicBack: Boolean(p.cnicBackPath),
+                hasLicencePhoto: Boolean(p.licencePhotoPath),
+                hasVehiclePhoto: Boolean(p.vehiclePhotoPath),
+                cnicFrontPath: undefined,
+                cnicBackPath: undefined,
+                licencePhotoPath: undefined,
+                vehiclePhotoPath: undefined,
+              }
+            : null,
+          documents: {
+            cnicFrontUrl: p?.cnicFrontPath
+              ? `${config.publicApiUrl}/files/rider-doc/${r.id}/cnic-front`
+              : null,
+            cnicBackUrl: p?.cnicBackPath
+              ? `${config.publicApiUrl}/files/rider-doc/${r.id}/cnic-back`
+              : null,
+            licencePhotoUrl: p?.licencePhotoPath
+              ? `${config.publicApiUrl}/files/rider-doc/${r.id}/licence`
+              : null,
+            vehiclePhotoUrl: p?.vehiclePhotoPath
+              ? `${config.publicApiUrl}/files/rider-doc/${r.id}/vehicle`
+              : null,
+          },
           deposit: {
             balancePaisa: limit.depositBalancePaisa,
             limitPaisa: limit.limitPaisa,
@@ -268,6 +296,7 @@ adminRouter.post(
       .object({
         approved: z.boolean().default(true),
         verifyDocuments: z.boolean().default(false),
+        rejectionReason: z.string().trim().max(300).optional(),
       })
       .parse(req.body || {});
 
@@ -275,11 +304,16 @@ adminRouter.post(
       where: { userId: riderId },
       data: {
         approved: body.approved,
+        rejectionReason: body.approved ? null : body.rejectionReason || null,
+        ...(!body.approved ? { online: false } : {}),
         ...(body.verifyDocuments
           ? {
               cnicStatus: DocumentStatus.VERIFIED,
               licenceStatus: DocumentStatus.VERIFIED,
               vehicleStatus: DocumentStatus.VERIFIED,
+              cnicRejectionReason: null,
+              licenceRejectionReason: null,
+              vehicleRejectionReason: null,
             }
           : {}),
       },
@@ -288,13 +322,19 @@ adminRouter.post(
 
     await notifyUser(
       riderId,
-      body.approved ? 'Rider account approved' : 'Rider approval paused',
+      body.approved ? 'Rider account approved' : 'Rider approval rejected',
       body.approved
         ? 'Your documents are verified. Go online to receive zone batches.'
-        : 'Contact S2C support to review your rider account status.',
+        : body.rejectionReason
+          ? `Rejected: ${body.rejectionReason}. Update your documents to reapply.`
+          : 'Contact S2C support to review your rider account status.',
       'RIDER_APPROVAL',
       riderId,
     );
+    emitAccountUpdated(riderId, {
+      approved: profile.approved,
+      rejectionReason: profile.rejectionReason,
+    });
 
     if (body.approved && profile.online) {
       await offerWaitingBatchesForRider(riderId);
@@ -314,6 +354,9 @@ adminRouter.post(
         cnicStatus: docStatus.optional(),
         licenceStatus: docStatus.optional(),
         vehicleStatus: docStatus.optional(),
+        cnicRejectionReason: z.string().trim().max(240).nullable().optional(),
+        licenceRejectionReason: z.string().trim().max(240).nullable().optional(),
+        vehicleRejectionReason: z.string().trim().max(240).nullable().optional(),
       })
       .parse(req.body);
 
@@ -327,8 +370,79 @@ adminRouter.post(
         ...(body.vehicleStatus
           ? { vehicleStatus: body.vehicleStatus as DocumentStatus }
           : {}),
+        ...(body.cnicRejectionReason !== undefined
+          ? { cnicRejectionReason: body.cnicRejectionReason }
+          : body.cnicStatus === 'VERIFIED'
+            ? { cnicRejectionReason: null }
+            : {}),
+        ...(body.licenceRejectionReason !== undefined
+          ? { licenceRejectionReason: body.licenceRejectionReason }
+          : body.licenceStatus === 'VERIFIED'
+            ? { licenceRejectionReason: null }
+            : {}),
+        ...(body.vehicleRejectionReason !== undefined
+          ? { vehicleRejectionReason: body.vehicleRejectionReason }
+          : body.vehicleStatus === 'VERIFIED'
+            ? { vehicleRejectionReason: null }
+            : {}),
       },
+      include: { zone: true },
     });
+
+    const anyRejected =
+      body.cnicStatus === 'REJECTED' ||
+      body.licenceStatus === 'REJECTED' ||
+      body.vehicleStatus === 'REJECTED';
+    await notifyUser(
+      riderId,
+      anyRejected ? 'Document verification needs update' : 'Documents verified',
+      anyRejected
+        ? 'One or more documents were rejected. Open Profile > Verification documents to re-upload.'
+        : 'Your verification documents have been updated by S2C operations.',
+      'RIDER_DOCUMENTS',
+      riderId,
+    );
+    emitAccountUpdated(riderId, { documentsReviewed: true });
+
+    if (profile.approved && profile.online) {
+      await offerWaitingBatchesForRider(riderId);
+    }
+
+    res.json({ riderProfile: profile });
+  }),
+);
+
+adminRouter.patch(
+  '/riders/:id/zone',
+  asyncHandler(async (req, res) => {
+    const riderId = String(req.params.id);
+    const { zoneId } = z.object({ zoneId: z.string().min(1) }).parse(req.body);
+    const zone = await prisma.zone.findFirst({
+      where: { active: true, OR: [{ id: zoneId }, { slug: zoneId }] },
+    });
+    if (!zone) {
+      throw new AppError(400, 'Selected Lahore zone not found', 'INVALID_ZONE');
+    }
+
+    const profile = await prisma.riderProfile.update({
+      where: { userId: riderId },
+      data: { zoneId: zone.id },
+      include: { zone: true },
+    });
+
+    await notifyUser(
+      riderId,
+      `Assigned zone updated to ${zone.name}`,
+      'Your new zone applies to upcoming batch offers.',
+      'RIDER_ZONE',
+      zone.id,
+    );
+    emitAccountUpdated(riderId, { zoneId: zone.id, zoneName: zone.name });
+
+    if (profile.approved && profile.online) {
+      await offerWaitingBatchesForRider(riderId);
+    }
+
     res.json({ riderProfile: profile });
   }),
 );
@@ -391,25 +505,41 @@ adminRouter.post(
   '/sellers/:id/approve',
   asyncHandler(async (req, res) => {
     const sellerId = String(req.params.id);
-    const { approved } = z
-      .object({ approved: z.boolean().default(true) })
+    const { approved, rejectionReason } = z
+      .object({
+        approved: z.boolean().default(true),
+        rejectionReason: z.string().trim().max(300).optional(),
+      })
       .parse(req.body || {});
 
     const profile = await prisma.sellerProfile.update({
       where: { userId: sellerId },
-      data: { approved },
+      data: {
+        approved,
+        rejectionReason: approved ? null : rejectionReason || null,
+      },
       include: { zone: true },
     });
 
     await notifyUser(
       sellerId,
-      approved ? 'Seller store approved' : 'Seller store paused',
+      approved ? 'Seller store approved' : 'Seller store not approved',
       approved
         ? 'Your store is approved. Create orders and S2C will dispatch verified riders.'
-        : 'Contact S2C support regarding your seller account.',
+        : rejectionReason
+          ? `Rejected: ${rejectionReason}`
+          : 'Contact S2C support regarding your seller account.',
       'SELLER_APPROVAL',
       sellerId,
     );
+    emitAccountUpdated(sellerId, {
+      approved: profile.approved,
+      rejectionReason: profile.rejectionReason,
+    });
+
+    if (approved) {
+      await formBatchForSeller(sellerId).catch(() => undefined);
+    }
 
     res.json({ sellerProfile: profile });
   }),
@@ -602,7 +732,7 @@ adminRouter.get(
         failedReason: s.failedReason,
         callLog: s.callLog,
         proofPhotoUrl: s.proofPhotoPath
-          ? storage.getPublicUrl(s.proofPhotoPath)
+          ? `${config.publicApiUrl}/files/proof/${s.id}`
           : null,
         proofVerified: s.proofVerified,
         disputeStatus: s.disputeStatus,

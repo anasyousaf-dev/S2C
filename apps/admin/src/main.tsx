@@ -43,7 +43,7 @@ const SIDEBAR_ITEMS = [
 ] as const;
 
 function App() {
-  const { user, error, busy, loading, offline, companies, overview } = state();
+  const { user, error, busy, loading, offline, socketConnected, companies, overview } = state();
   const [reveal, show] = useState(false);
   const [newBatchOpen, setNewBatchOpen] = useState(false);
   const location = useLocation();
@@ -220,6 +220,16 @@ function App() {
               flexWrap: 'wrap',
             }}
           >
+            <span
+              className="date-pill"
+              style={{
+                background: socketConnected ? 'var(--successSoft)' : 'var(--warningSoft)',
+                color: socketConnected ? 'var(--success)' : 'var(--warning)',
+                fontWeight: 600,
+              }}
+            >
+              ● {socketConnected ? 'Live' : 'Reconnecting'}
+            </span>
             <span className="date-pill">{todayLabel} • Lahore, Pakistan</span>
             <button
               type="button"

@@ -1,9 +1,9 @@
 import crypto from 'node:crypto';
 import { Router } from 'express';
-import multer from 'multer';
 import {
   BatchStatus,
   DisputeStatus,
+  DocumentStatus,
   FailedReason,
   LedgerAccountType,
   LedgerEntryType,
@@ -16,12 +16,12 @@ import {
   UserRole,
 } from '@prisma/client';
 import { z } from 'zod';
-import { isTestMode } from '../config';
+import { config, isTestMode } from '../config';
 import { prisma, getSettingNumber } from '../lib/prisma';
 import { AppError, asyncHandler } from '../lib/errors';
 import { requireAuth, requireRole } from '../lib/auth';
 import { haversineMeters } from '../lib/geo';
-import { storage } from '../lib/storage';
+import { imageUpload, saveUploadedImage } from '../lib/uploads';
 import {
   computeRiderLimit,
   getRiderEarningsSummary,
@@ -30,12 +30,15 @@ import {
   postLedgerEntry,
 } from '../lib/ledger';
 import {
+  emitAccountUpdated,
   emitBatchUpdated,
+  emitOrderUpdated,
   emitRiderLocation,
   emitStopUpdated,
 } from '../lib/socket';
 import {
   acceptBatchAtomic,
+  areRiderDocsVerified,
   batchInclude,
   declineBatchOffer,
   offerWaitingBatchesForRider,
@@ -44,32 +47,12 @@ import {
 
 export const riderRouter = Router();
 
-const upload = multer({
-  storage: multer.memoryStorage(),
-  limits: { fileSize: 5 * 1024 * 1024 },
-});
-
-async function saveProofPhoto(
-  stopId: string,
-  kind: 'delivered' | 'failed',
-  file?: Express.Multer.File,
-  photoBase64?: string,
-): Promise<string | null> {
-  if (file?.buffer && file.buffer.length > 0) {
-    const ext = file.mimetype === 'image/png' ? 'png' : 'jpg';
-    const rel = `proofs/${kind}-${stopId}-${Date.now()}.${ext}`;
-    return storage.saveBuffer(rel, file.buffer);
-  }
-  if (photoBase64 && photoBase64.trim().length > 0) {
-    const cleaned = photoBase64.replace(/^data:image\/\w+;base64,/, '');
-    const buffer = Buffer.from(cleaned, 'base64');
-    if (buffer.length > 0) {
-      const rel = `proofs/${kind}-${stopId}-${Date.now()}.jpg`;
-      return storage.saveBuffer(rel, buffer);
-    }
-  }
-  return null;
-}
+const docsUpload = imageUpload.fields([
+  { name: 'cnicFront', maxCount: 1 },
+  { name: 'cnicBack', maxCount: 1 },
+  { name: 'licencePhoto', maxCount: 1 },
+  { name: 'vehiclePhoto', maxCount: 1 },
+]);
 
 riderRouter.use(requireAuth, requireRole(UserRole.RIDER));
 
@@ -84,11 +67,64 @@ riderRouter.patch(
   '/availability',
   asyncHandler(async (req, res) => {
     const body = availabilitySchema.parse(req.body);
+    const existing = await prisma.riderProfile.findUnique({
+      where: { userId: req.user!.id },
+    });
+    if (!existing) {
+      throw new AppError(404, 'Rider profile not found', 'RIDER_NOT_FOUND');
+    }
+
+    if (body.online) {
+      const testMode = isTestMode();
+      if (!existing.approved) {
+        if (testMode) {
+          console.warn(
+            `[TEST_MODE] Bypassing RIDER_NOT_APPROVED gate on availability for rider ${req.user!.id}`,
+          );
+        } else {
+          throw new AppError(
+            403,
+            existing.rejectionReason
+              ? `Account rejected: ${existing.rejectionReason}`
+              : 'Your rider account is pending admin approval. You can go online after approval.',
+            'RIDER_NOT_APPROVED',
+          );
+        }
+      }
+      if (!areRiderDocsVerified(existing)) {
+        if (testMode) {
+          console.warn(
+            `[TEST_MODE] Bypassing DOCUMENTS_NOT_VERIFIED gate on availability for rider ${req.user!.id}`,
+          );
+        } else {
+          throw new AppError(
+            403,
+            'Your CNIC and driving licence must be verified by admin before going online.',
+            'DOCUMENTS_NOT_VERIFIED',
+          );
+        }
+      }
+    }
+
+    let resolvedZoneId: string | undefined;
+    if (body.zoneId) {
+      const zone = await prisma.zone.findFirst({
+        where: {
+          active: true,
+          OR: [{ id: body.zoneId }, { slug: body.zoneId }],
+        },
+      });
+      if (!zone) {
+        throw new AppError(400, 'Invalid Lahore zone selected', 'INVALID_ZONE');
+      }
+      resolvedZoneId = zone.id;
+    }
+
     const profile = await prisma.riderProfile.update({
       where: { userId: req.user!.id },
       data: {
         online: body.online,
-        ...(body.zoneId ? { zoneId: body.zoneId } : {}),
+        ...(resolvedZoneId ? { zoneId: resolvedZoneId } : {}),
         ...(body.lat !== undefined ? { currentLat: body.lat } : {}),
         ...(body.lng !== undefined ? { currentLng: body.lng } : {}),
         ...(body.lat !== undefined ? { lastLocationAt: new Date() } : {}),
@@ -96,14 +132,140 @@ riderRouter.patch(
       include: { zone: true },
     });
 
+    emitAccountUpdated(req.user!.id, { online: profile.online });
+
     let offeredBatch = null;
-    if (body.online && profile.approved) {
+    if (body.online) {
       offeredBatch = await offerWaitingBatchesForRider(req.user!.id);
     }
 
     res.json({
       riderProfile: profile,
       offeredBatch,
+    });
+  }),
+);
+
+/**
+ * Allows a rider to upload or re-upload KYC documents (CNIC front/back, licence, vehicle).
+ * Resets REJECTED statuses back to PENDING so admin can re-review.
+ */
+riderRouter.post(
+  '/documents',
+  docsUpload,
+  asyncHandler(async (req, res) => {
+    const existing = await prisma.riderProfile.findUnique({
+      where: { userId: req.user!.id },
+    });
+    if (!existing) {
+      throw new AppError(404, 'Rider profile not found', 'RIDER_NOT_FOUND');
+    }
+
+    const files = (req.files || {}) as Record<string, Express.Multer.File[]>;
+    const cnicFrontPath = await saveUploadedImage(
+      'documents',
+      `cnic-front-${req.user!.phone}`,
+      files.cnicFront?.[0],
+      typeof req.body?.cnicFrontBase64 === 'string'
+        ? req.body.cnicFrontBase64
+        : undefined,
+    );
+    const cnicBackPath = await saveUploadedImage(
+      'documents',
+      `cnic-back-${req.user!.phone}`,
+      files.cnicBack?.[0],
+      typeof req.body?.cnicBackBase64 === 'string'
+        ? req.body.cnicBackBase64
+        : undefined,
+    );
+    const licencePhotoPath = await saveUploadedImage(
+      'documents',
+      `licence-${req.user!.phone}`,
+      files.licencePhoto?.[0],
+      typeof req.body?.licencePhotoBase64 === 'string'
+        ? req.body.licencePhotoBase64
+        : undefined,
+    );
+    const vehiclePhotoPath = await saveUploadedImage(
+      'documents',
+      `vehicle-${req.user!.phone}`,
+      files.vehiclePhoto?.[0],
+      typeof req.body?.vehiclePhotoBase64 === 'string'
+        ? req.body.vehiclePhotoBase64
+        : undefined,
+    );
+
+    const rawCnic =
+      typeof req.body?.cnic === 'string'
+        ? req.body.cnic.replace(/\D/g, '')
+        : undefined;
+    if (rawCnic && !/^\d{13}$/.test(rawCnic)) {
+      throw new AppError(400, 'CNIC must be 13 digits', 'CNIC_INVALID');
+    }
+
+    const licenceNum =
+      typeof req.body?.licenceNumber === 'string'
+        ? req.body.licenceNumber.trim()
+        : undefined;
+    const plateNum =
+      typeof req.body?.vehicleNumber === 'string'
+        ? req.body.vehicleNumber.trim()
+        : undefined;
+    if (plateNum && !/^[A-Za-z]{2,4}[-\s]?\d{1,5}$/.test(plateNum)) {
+      throw new AppError(400, 'Enter a valid vehicle plate (e.g. LED-4821)', 'VEHICLE_PLATE_INVALID');
+    }
+
+    const cnicUpdated = Boolean(cnicFrontPath || cnicBackPath || rawCnic);
+    const licenceUpdated = Boolean(licencePhotoPath || licenceNum);
+    const vehicleUpdated = Boolean(vehiclePhotoPath || plateNum);
+
+    const updated = await prisma.riderProfile.update({
+      where: { userId: req.user!.id },
+      data: {
+        ...(rawCnic ? { cnic: rawCnic } : {}),
+        ...(cnicFrontPath ? { cnicFrontPath } : {}),
+        ...(cnicBackPath ? { cnicBackPath } : {}),
+        ...(licenceNum ? { licenceNumber: licenceNum, licenceInfo: licenceNum } : {}),
+        ...(licencePhotoPath ? { licencePhotoPath } : {}),
+        ...(plateNum ? { vehicleNumber: plateNum } : {}),
+        ...(vehiclePhotoPath ? { vehiclePhotoPath } : {}),
+        ...(cnicUpdated && existing.cnicStatus === DocumentStatus.REJECTED
+          ? { cnicStatus: DocumentStatus.PENDING, cnicRejectionReason: null }
+          : {}),
+        ...(licenceUpdated && existing.licenceStatus === DocumentStatus.REJECTED
+          ? { licenceStatus: DocumentStatus.PENDING, licenceRejectionReason: null }
+          : {}),
+        ...(vehicleUpdated && existing.vehicleStatus === DocumentStatus.REJECTED
+          ? { vehicleStatus: DocumentStatus.PENDING, vehicleRejectionReason: null }
+          : {}),
+        ...(cnicUpdated || licenceUpdated || vehicleUpdated
+          ? { rejectionReason: null }
+          : {}),
+      },
+      include: { zone: true },
+    });
+
+    await notifyUser(
+      req.user!.id,
+      'Documents submitted for review',
+      'S2C operations will verify your updated documents shortly.',
+      'RIDER_DOCUMENTS',
+      req.user!.id,
+    );
+    emitAccountUpdated(req.user!.id, { documentsUpdated: true });
+
+    res.json({
+      riderProfile: {
+        ...updated,
+        hasCnicFront: Boolean(updated.cnicFrontPath),
+        hasCnicBack: Boolean(updated.cnicBackPath),
+        hasLicencePhoto: Boolean(updated.licencePhotoPath),
+        hasVehiclePhoto: Boolean(updated.vehiclePhotoPath),
+        cnicFrontPath: undefined,
+        cnicBackPath: undefined,
+        licencePhotoPath: undefined,
+        vehiclePhotoPath: undefined,
+      },
     });
   }),
 );
@@ -186,7 +348,19 @@ riderRouter.get(
     }
 
     res.json({
-      riderProfile: profile,
+      riderProfile: profile
+        ? {
+            ...profile,
+            hasCnicFront: Boolean(profile.cnicFrontPath),
+            hasCnicBack: Boolean(profile.cnicBackPath),
+            hasLicencePhoto: Boolean(profile.licencePhotoPath),
+            hasVehiclePhoto: Boolean(profile.vehiclePhotoPath),
+            cnicFrontPath: undefined,
+            cnicBackPath: undefined,
+            licencePhotoPath: undefined,
+            vehiclePhotoPath: undefined,
+          }
+        : null,
       activeBatch,
       offeredBatch,
       recentCompleted,
@@ -261,7 +435,12 @@ riderRouter.post(
 
     emitBatchUpdated(updated.sellerId, req.user!.id, {
       batchId: updated.id,
+      publicCode: updated.publicCode,
       status: updated.status,
+    });
+    emitOrderUpdated(updated.sellerId, {
+      batchId: updated.id,
+      status: OrderStatus.OUT_FOR_DELIVERY,
     });
     res.json({ batch: updated });
   }),
@@ -269,7 +448,7 @@ riderRouter.post(
 
 riderRouter.post(
   '/stops/:id/delivered',
-  upload.single('photo'),
+  imageUpload.single('photo'),
   asyncHandler(async (req, res) => {
     const stopId = String(req.params.id);
     const deliveryCode =
@@ -306,7 +485,6 @@ riderRouter.post(
     const testMode = isTestMode();
     const geofenceRadius = await getSettingNumber('geofenceRadiusMeters', 250);
 
-    // 1. Delivery code check
     if (deliveryCode) {
       if (deliveryCode !== stop.order.deliveryCode) {
         throw new AppError(400, 'Wrong 4-digit delivery code from customer', 'INVALID_DELIVERY_CODE');
@@ -321,10 +499,9 @@ riderRouter.post(
       console.warn(`[TEST_MODE] Delivery code bypassed for stop ${stop.id}`);
     }
 
-    // 2. Photo proof check
-    const proofPhotoPath = await saveProofPhoto(
-      stop.id,
-      'delivered',
+    const proofPhotoPath = await saveUploadedImage(
+      'proofs',
+      `delivered-${stop.id}`,
       req.file,
       photoBase64,
     );
@@ -339,7 +516,6 @@ riderRouter.post(
       console.warn(`[TEST_MODE] Doorstep photo proof bypassed for stop ${stop.id}`);
     }
 
-    // 3. Geofence check
     if (Number.isFinite(lat) && Number.isFinite(lng)) {
       const distMeters = haversineMeters(
         { lat: lat!, lng: lng! },
@@ -398,7 +574,6 @@ riderRouter.post(
       }
 
       if (stop.order.paymentType === PaymentType.COD && stop.order.amountPaisa > 0) {
-        // Rider owes full collected COD cash to S2C (golden cash rule)
         await postLedgerEntry(
           {
             accountType: LedgerAccountType.PLATFORM,
@@ -413,7 +588,6 @@ riderRouter.post(
           tx,
         );
 
-        // Seller COD receivable credited + payout scheduled in 2-3 days
         await postLedgerEntry(
           {
             accountType: LedgerAccountType.SELLER_COD,
@@ -458,11 +632,17 @@ riderRouter.post(
       stopId: stop.id,
       status: StopStatus.DELIVERED,
     });
+    emitOrderUpdated(stop.batch.sellerId, {
+      orderId: stop.orderId,
+      status: OrderStatus.DELIVERED,
+    });
 
     const depositLimit = await computeRiderLimit(req.user!.id);
     res.json({
       stop: updatedStop,
-      proofPhotoUrl: proofPhotoPath ? storage.getPublicUrl(proofPhotoPath) : null,
+      proofPhotoUrl: proofPhotoPath
+        ? `${config.publicApiUrl}/files/proof/${stop.id}`
+        : null,
       depositLimit,
     });
   }),
@@ -470,7 +650,7 @@ riderRouter.post(
 
 riderRouter.post(
   '/stops/:id/failed',
-  upload.single('photo'),
+  imageUpload.single('photo'),
   asyncHandler(async (req, res) => {
     const stopId = String(req.params.id);
     const reasonRaw = String(req.body?.reason || '').toUpperCase();
@@ -508,9 +688,9 @@ riderRouter.post(
 
     const testMode = isTestMode();
     const geofenceRadius = await getSettingNumber('geofenceRadiusMeters', 250);
-    const proofPhotoPath = await saveProofPhoto(
-      stop.id,
-      'failed',
+    const proofPhotoPath = await saveUploadedImage(
+      'proofs',
+      `failed-${stop.id}`,
       req.file,
       photoBase64,
     );
@@ -526,7 +706,6 @@ riderRouter.post(
         ) <= geofenceRadius;
     }
 
-    // Outside TEST_MODE: full proof bundle (photo + call log + geofence) required for verified return pay
     const fullProofComplete = hasPhoto && hasCalls && withinGeofence;
     const proofVerified = fullProofComplete || (testMode && (hasPhoto || hasCalls));
     if (!fullProofComplete && testMode) {
@@ -583,11 +762,17 @@ riderRouter.post(
       status: StopStatus.FAILED,
       proofVerified,
     });
+    emitOrderUpdated(stop.batch.sellerId, {
+      orderId: stop.orderId,
+      status: OrderStatus.FAILED_ATTEMPT,
+    });
 
     res.json({
       stop: updatedStop,
       proofVerified,
-      proofPhotoUrl: proofPhotoPath ? storage.getPublicUrl(proofPhotoPath) : null,
+      proofPhotoUrl: proofPhotoPath
+        ? `${config.publicApiUrl}/files/proof/${stop.id}`
+        : null,
       warning: !proofVerified
         ? 'Proof bundle incomplete (location, call log, house photo required). Return trip payment withheld pending admin review.'
         : null,
@@ -654,7 +839,6 @@ riderRouter.post(
         include: batchInclude,
       });
 
-      // Mark failed stops as RETURNED once batch completes
       const failedOrderIds = batch.stops
         .filter((s) => s.status === StopStatus.FAILED)
         .map((s) => s.orderId);
@@ -716,8 +900,16 @@ riderRouter.post(
 
     emitBatchUpdated(completed.sellerId, req.user!.id, {
       batchId: completed.id,
+      publicCode: completed.publicCode,
       status: completed.status,
     });
+    emitOrderUpdated(completed.sellerId, {
+      batchId: completed.id,
+      status: BatchStatus.COMPLETED,
+    });
+
+    // Check if another waiting batch in this rider's zone can now be offered
+    await offerWaitingBatchesForRider(req.user!.id).catch(() => undefined);
 
     const depositLimit = await computeRiderLimit(req.user!.id);
     res.json({

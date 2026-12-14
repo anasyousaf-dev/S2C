@@ -30,6 +30,7 @@ export function Booking() {
   const c = useTheme();
   const [showOptions, setShowOptions] = useState(false);
   const [errors, setErrors] = useState<Fields>({});
+  const approved = Boolean(user?.sellerProfile?.approved);
 
   const paymentMethod: 'COD' | 'Prepaid' =
     f.Payment === 'Prepaid' ? 'Prepaid' : 'COD';
@@ -284,7 +285,12 @@ export function Booking() {
       </View>
 
       <B
-        title="Generate label and book rider"
+        title={
+          approved
+            ? 'Generate label and book rider'
+            : 'Waiting for admin approval'
+        }
+        disabled={!approved}
         busy={busy}
         on={handleBook}
       />

@@ -218,7 +218,8 @@ export function BatchOfferScreen() {
 }
 
 export function Home() {
-  const { user, riderCurrent, batchStops, loadingData } = useApp();
+  const { user, riderCurrent, batchStops, loadingData, socketConnected, apiTestMode } =
+    useApp();
   const c = useTheme();
   if (!user) return <LoadingState rows={4} />;
   if (user.role === 'SELLER') return <SellerSummary />;
@@ -239,6 +240,22 @@ export function Home() {
 
   const isOnline = Boolean(profile?.online);
   const approved = Boolean(profile?.approved);
+  const docsVerified =
+    profile?.cnicStatus === 'VERIFIED' &&
+    profile?.licenceStatus === 'VERIFIED';
+  const anyDocRejected =
+    profile?.cnicStatus === 'REJECTED' ||
+    profile?.licenceStatus === 'REJECTED' ||
+    profile?.vehicleStatus === 'REJECTED' ||
+    Boolean(profile?.rejectionReason);
+  const rejectionDetail =
+    profile?.rejectionReason ||
+    profile?.cnicRejectionReason ||
+    profile?.licenceRejectionReason ||
+    profile?.vehicleRejectionReason ||
+    'Please re-upload clear document photos.';
+  const canGoOnline = approved && (docsVerified || apiTestMode);
+
   const depositTotal = limit?.limitPaisa || 0;
   const depositInUse = limit?.inUsePaisa || 0;
   const depositFree = Math.max(0, limit?.availableLimitPaisa || 0);
@@ -249,35 +266,92 @@ export function Home() {
 
   return (
     <View style={{ gap: 18 }}>
-      {/* Greeting + Online pill */}
+      {/* Greeting + Live/Reconnecting + Online pill */}
       <Row nowrap>
-        <View style={{ gap: 2 }}>
+        <View style={{ gap: 2, flex: 1 }}>
           <T size={18} semibold color={c.text}>
             Assalam-o-Alaikum, {user.name.split(' ')[0]}
           </T>
           <Sub size={12}>
-            Lahore • {profile?.zone?.name || 'Zone'} rider
+            Lahore • {profile?.zone?.name || 'No zone'} rider
           </Sub>
         </View>
-        <StatusPill value={isOnline ? 'Online' : 'Offline'} />
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          <View
+            accessibilityLabel={
+              socketConnected ? 'Live connection active' : 'Reconnecting'
+            }
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 5,
+              paddingHorizontal: 9,
+              paddingVertical: 4,
+              borderRadius: 999,
+              backgroundColor: socketConnected ? c.successSoft : c.warningSoft,
+            }}
+          >
+            <View
+              style={{
+                width: 7,
+                height: 7,
+                borderRadius: 999,
+                backgroundColor: socketConnected ? c.success : c.warning,
+              }}
+            />
+            <T
+              size={11}
+              semibold
+              color={socketConnected ? c.success : c.warning}
+            >
+              {socketConnected ? 'Live' : 'Reconnecting'}
+            </T>
+          </View>
+          <StatusPill value={isOnline ? 'Online' : 'Offline'} />
+        </View>
       </Row>
 
-      {!approved && (
-        <Panel variant="warm">
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-            <AlertCircle size={18} color={c.warning} />
-            <View style={{ flex: 1, gap: 2 }}>
-              <T size={14} semibold color={c.text}>
-                Verification pending admin approval
+      {anyDocRejected ? (
+        <Panel variant="white">
+          <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10 }}>
+            <AlertCircle size={20} color={c.danger} />
+            <View style={{ flex: 1, gap: 4 }}>
+              <T size={14} semibold color={c.danger}>
+                Rejected: {rejectionDetail}
               </T>
               <Sub size={12}>
-                Admin is reviewing your CNIC, licence, and vehicle details. You
-                can top up your deposit in Wallet meanwhile.
+                Re-upload your rejected documents so S2C operations can approve
+                your account.
               </Sub>
             </View>
           </View>
+          <B
+            kind="outline"
+            title="Re-upload documents"
+            on={() => go('Upload documents')}
+          />
         </Panel>
-      )}
+      ) : !approved || (!docsVerified && !apiTestMode) ? (
+        <Panel variant="warm">
+          <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10 }}>
+            <AlertCircle size={18} color={c.warning} />
+            <View style={{ flex: 1, gap: 4 }}>
+              <T size={14} semibold color={c.text}>
+                Documents pending review
+              </T>
+              <Sub size={12}>
+                Admin is reviewing your CNIC, driving licence, and vehicle
+                details. You can top up your deposit in Wallet meanwhile.
+              </Sub>
+            </View>
+          </View>
+          <B
+            kind="outline"
+            title="View / upload documents"
+            on={() => go('Upload documents')}
+          />
+        </Panel>
+      ) : null}
 
       {/* Rider Home Banner Strip */}
       <HeroBanner
@@ -308,21 +382,31 @@ export function Home() {
             <Toggle
               title={isOnline ? 'Online for batches' : 'Offline'}
               value={isOnline}
-              on={(v) =>
+              on={(v) => {
+                if (v && !canGoOnline) {
+                  patch({
+                    error: anyDocRejected
+                      ? `Cannot go online: ${rejectionDetail}`
+                      : 'Your rider account and documents must be approved by admin before going online.',
+                  });
+                  return;
+                }
                 void run(
                   () => setRiderOnline(v),
                   v
                     ? 'You are online for Lahore zone batches.'
                     : 'You are now offline.',
-                )
-              }
+                );
+              }}
             />
           </View>
         </View>
         <Sub size={12}>
           {isOnline
-            ? 'Receiving 5–10 order batches within your security deposit limit.'
-            : 'Go online to accept batches in your Lahore zone.'}
+            ? `Receiving 5–10 order batches in ${profile?.zone?.name || 'your zone'} within your deposit limit.`
+            : canGoOnline
+              ? `Go online to accept batches in ${profile?.zone?.name || 'your Lahore zone'}.`
+              : 'Available after admin approves your account and verifies CNIC & licence.'}
         </Sub>
       </Panel>
 

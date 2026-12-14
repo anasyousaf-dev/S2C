@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   X,
   Camera,
@@ -7,6 +7,7 @@ import {
   Ban,
   FileText,
   CheckCircle2,
+  ShieldCheck,
 } from 'lucide-react';
 import { Status, EmptyState, Appearance } from '@s2c/design-tokens/web';
 import {
@@ -14,8 +15,111 @@ import {
   formatPkr,
   apiRequest,
   runAdminAction,
+  fetchAuthorizedImageBlobUrl,
   type ApiBatch,
+  type ApiRider,
+  type ApiCompany,
 } from './service';
+
+function SecureDocImage({
+  url,
+  alt,
+}: {
+  url: string | null | undefined;
+  alt: string;
+}) {
+  const [blobUrl, setBlobUrl] = useState<string>('');
+  const [err, setErr] = useState('');
+
+  useEffect(() => {
+    if (!url) {
+      setBlobUrl('');
+      setErr('');
+      return;
+    }
+    let active = true;
+    let objectUrl = '';
+    setErr('');
+    fetchAuthorizedImageBlobUrl(url)
+      .then((u) => {
+        objectUrl = u;
+        if (active) setBlobUrl(u);
+      })
+      .catch(() => {
+        if (active) setErr('Unable to load image');
+      });
+    return () => {
+      active = false;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [url]);
+
+  if (!url) {
+    return (
+      <div
+        style={{
+          height: 112,
+          borderRadius: 10,
+          border: '1px dashed var(--border)',
+          background: 'var(--warmSection)',
+          display: 'grid',
+          placeItems: 'center',
+          fontSize: 12,
+          color: 'var(--textSecondary)',
+        }}
+      >
+        Not uploaded
+      </div>
+    );
+  }
+  if (err) {
+    return (
+      <div
+        style={{
+          height: 112,
+          borderRadius: 10,
+          border: '1px solid var(--border)',
+          display: 'grid',
+          placeItems: 'center',
+          fontSize: 12,
+          color: 'var(--danger)',
+        }}
+      >
+        {err}
+      </div>
+    );
+  }
+  if (!blobUrl) {
+    return (
+      <div
+        style={{
+          height: 112,
+          borderRadius: 10,
+          background: 'var(--warmSection)',
+          display: 'grid',
+          placeItems: 'center',
+          fontSize: 12,
+          color: 'var(--textSecondary)',
+        }}
+      >
+        Loading secure image…
+      </div>
+    );
+  }
+  return (
+    <img
+      src={blobUrl}
+      alt={alt}
+      style={{
+        width: '100%',
+        height: 124,
+        objectFit: 'cover',
+        borderRadius: 10,
+        border: '1px solid var(--border)',
+      }}
+    />
+  );
+}
 
 export function Content({ page }: { page: string }) {
   const {
@@ -33,13 +137,21 @@ export function Content({ page }: { page: string }) {
   const [statusFilter, setStatusFilter] = useState('All');
   const [search, setSearch] = useState('');
   const [selectedBatch, setSelectedBatch] = useState<ApiBatch | null>(null);
+  const [reviewRiderId, setReviewRiderId] = useState<string | null>(null);
+  const [docReason, setDocReason] = useState('');
+  const [rejectCompany, setRejectCompany] = useState<ApiCompany | null>(null);
+  const [companyRejectReason, setCompanyRejectReason] = useState('');
   const [savedMsg, setSavedMsg] = useState('');
+
+  const reviewRider: ApiRider | null =
+    riders.find((r) => r.id === reviewRiderId) || null;
+  const zones = overview?.zones || [];
 
   if (page === 'Batches') {
     const zoneNames = Array.from(
       new Set([
         'All',
-        ...(overview?.zones.map((z) => z.name) || []),
+        ...zones.map((z) => z.name),
         ...batches.map((b) => b.zone.name),
       ]),
     );
@@ -206,183 +318,603 @@ export function Content({ page }: { page: string }) {
   }
 
   if (page === 'Riders') {
+    const sortedRiders = [...riders].sort((a, b) => {
+      const aPending = !a.profile?.approved ? 0 : 1;
+      const bPending = !b.profile?.approved ? 0 : 1;
+      return aPending - bPending;
+    });
+
     return (
-      <section className="panel" style={{ padding: 0, overflow: 'hidden' }}>
-        {riders.length ? (
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Rider</th>
-                  <th>Zone</th>
-                  <th>Security deposit</th>
-                  <th>Limit in use</th>
-                  <th>Approval</th>
-                  <th>Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {riders.map((r) => {
-                  const pct =
-                    r.deposit.limitPaisa > 0
-                      ? Math.min(
-                          100,
-                          Math.round(
-                            (r.deposit.inUsePaisa / r.deposit.limitPaisa) * 100,
-                          ),
-                        )
-                      : 0;
-                  return (
-                    <tr key={r.id}>
-                      <td>
-                        <strong>{r.name}</strong>
-                        <div>
-                          <small>
-                            {r.phone} • {r.profile?.vehicleType || 'Bike'}
-                          </small>
-                        </div>
-                      </td>
-                      <td>{r.profile?.zone?.name || 'Lahore'}</td>
-                      <td>{formatPkr(r.deposit.balancePaisa)}</td>
-                      <td style={{ minWidth: 180 }}>
-                        <div className="stack" style={{ gap: 6 }}>
-                          <small>
-                            {formatPkr(r.deposit.inUsePaisa)} ({pct}%)
-                          </small>
-                          <div className="progress-track">
-                            <div
-                              className="progress-fill"
-                              style={{ width: `${pct}%` }}
-                            />
+      <div className="stack">
+        <section className="panel" style={{ padding: 0, overflow: 'hidden' }}>
+          {sortedRiders.length ? (
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Rider</th>
+                    <th>Zone</th>
+                    <th>Documents</th>
+                    <th>Security deposit</th>
+                    <th>Limit in use</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {sortedRiders.map((r) => {
+                    const pct =
+                      r.deposit.limitPaisa > 0
+                        ? Math.min(
+                            100,
+                            Math.round(
+                              (r.deposit.inUsePaisa / r.deposit.limitPaisa) *
+                                100,
+                            ),
+                          )
+                        : 0;
+                    const pendingRow = !r.profile?.approved;
+                    return (
+                      <tr
+                        key={r.id}
+                        style={
+                          pendingRow
+                            ? { background: 'var(--warmSection)' }
+                            : undefined
+                        }
+                      >
+                        <td>
+                          <strong>{r.name}</strong>
+                          <div>
+                            <small>
+                              {r.phone} • {r.profile?.vehicleType || 'Bike'}
+                              {r.profile?.vehicleNumber
+                                ? ` (${r.profile.vehicleNumber})`
+                                : ''}
+                            </small>
                           </div>
-                        </div>
-                      </td>
-                      <td>
-                        <Status
-                          value={
-                            r.profile?.approved
-                              ? r.profile.online
-                                ? 'Online'
-                                : 'Approved'
-                              : 'Pending'
-                          }
-                        />
-                      </td>
-                      <td>
-                        {!r.profile?.approved ? (
-                          <button
-                            type="button"
-                            className="primary"
+                        </td>
+                        <td>
+                          <select
+                            aria-label={`Zone for ${r.name}`}
                             disabled={busy}
-                            onClick={() =>
+                            value={r.profile?.zone?.id || ''}
+                            onChange={(e) => {
+                              const nextZoneId = e.target.value;
+                              if (!nextZoneId) return;
                               void runAdminAction(async () => {
-                                await apiRequest(
-                                  `/admin/riders/${r.id}/approve`,
-                                  {
-                                    method: 'POST',
-                                    body: {
-                                      approved: true,
-                                      verifyDocuments: true,
-                                    },
-                                  },
-                                );
-                              })
-                            }
+                                await apiRequest(`/admin/riders/${r.id}/zone`, {
+                                  method: 'PATCH',
+                                  body: { zoneId: nextZoneId },
+                                });
+                              });
+                            }}
+                            style={{ minWidth: 120 }}
                           >
-                            <CheckCircle2 size={15} />
-                            Approve
-                          </button>
-                        ) : (
-                          <small>Verified</small>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <EmptyState
-            imageSrc="/empty-orders.jpg"
-            title="No registered riders yet"
-            description="Riders appear here as soon as they register and verify their OTP."
-          />
+                            {zones.map((z) => (
+                              <option key={z.id} value={z.id}>
+                                {z.name}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+                        <td>
+                          <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                            <Status value={`CNIC: ${r.profile?.cnicStatus || 'PENDING'}`} />
+                            <Status value={`DL: ${r.profile?.licenceStatus || 'PENDING'}`} />
+                          </div>
+                        </td>
+                        <td>{formatPkr(r.deposit.balancePaisa)}</td>
+                        <td style={{ minWidth: 160 }}>
+                          <div className="stack" style={{ gap: 6 }}>
+                            <small>
+                              {formatPkr(r.deposit.inUsePaisa)} ({pct}%)
+                            </small>
+                            <div className="progress-track">
+                              <div
+                                className="progress-fill"
+                                style={{ width: `${pct}%` }}
+                              />
+                            </div>
+                          </div>
+                        </td>
+                        <td>
+                          <Status
+                            value={
+                              r.profile?.approved
+                                ? r.profile.online
+                                  ? 'Online'
+                                  : 'Approved'
+                                : r.profile?.rejectionReason
+                                  ? 'Rejected'
+                                  : 'Pending'
+                            }
+                          />
+                        </td>
+                        <td>
+                          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                            <button
+                              type="button"
+                              className="btn-outline"
+                              onClick={() => {
+                                setDocReason('');
+                                setReviewRiderId(r.id);
+                              }}
+                            >
+                              <ShieldCheck size={15} />
+                              Review docs
+                            </button>
+                            {!r.profile?.approved && (
+                              <button
+                                type="button"
+                                className="primary"
+                                disabled={busy}
+                                onClick={() =>
+                                  void runAdminAction(async () => {
+                                    await apiRequest(
+                                      `/admin/riders/${r.id}/approve`,
+                                      {
+                                        method: 'POST',
+                                        body: {
+                                          approved: true,
+                                          verifyDocuments: true,
+                                        },
+                                      },
+                                    );
+                                  })
+                                }
+                              >
+                                <CheckCircle2 size={15} />
+                                Approve
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <EmptyState
+              imageSrc="/empty-orders.jpg"
+              title="No registered riders yet"
+              description="Riders appear here as soon as they register and verify their OTP."
+            />
+          )}
+        </section>
+
+        {/* Secure Rider Document Review Drawer / Modal */}
+        {reviewRider && (
+          <dialog
+            open
+            onCancel={() => setReviewRiderId(null)}
+            style={{ width: 'min(640px, 95vw)', maxHeight: '90vh', overflowY: 'auto' }}
+          >
+            <div className="stack">
+              <div className="row">
+                <div>
+                  <h2>Rider document review • {reviewRider.name}</h2>
+                  <small>
+                    {reviewRider.phone} • {reviewRider.profile?.zone?.name || 'Lahore'} •{' '}
+                    {reviewRider.profile?.vehicleType}{' '}
+                    {reviewRider.profile?.vehicleNumber || ''}
+                  </small>
+                </div>
+                <button
+                  type="button"
+                  className="icon"
+                  aria-label="Close"
+                  onClick={() => setReviewRiderId(null)}
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              <div className="two-col">
+                <div className="panel stack" style={{ padding: 12 }}>
+                  <div className="row">
+                    <strong>CNIC Front</strong>
+                    <Status value={reviewRider.profile?.cnicStatus || 'PENDING'} />
+                  </div>
+                  <small>CNIC: {reviewRider.profile?.cnic || 'Not entered'}</small>
+                  <SecureDocImage
+                    url={reviewRider.documents?.cnicFrontUrl}
+                    alt="Rider CNIC front"
+                  />
+                </div>
+                <div className="panel stack" style={{ padding: 12 }}>
+                  <div className="row">
+                    <strong>CNIC Back</strong>
+                    <Status value={reviewRider.profile?.cnicStatus || 'PENDING'} />
+                  </div>
+                  <small>
+                    {reviewRider.profile?.cnicRejectionReason || 'Private admin-only access'}
+                  </small>
+                  <SecureDocImage
+                    url={reviewRider.documents?.cnicBackUrl}
+                    alt="Rider CNIC back"
+                  />
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="primary"
+                  disabled={busy}
+                  onClick={() =>
+                    void runAdminAction(async () => {
+                      await apiRequest(
+                        `/admin/riders/${reviewRider.id}/documents`,
+                        { method: 'POST', body: { cnicStatus: 'VERIFIED' } },
+                      );
+                    })
+                  }
+                >
+                  <Check size={15} />
+                  Verify CNIC
+                </button>
+                <button
+                  type="button"
+                  className="danger-btn"
+                  disabled={busy}
+                  onClick={() =>
+                    void runAdminAction(async () => {
+                      await apiRequest(
+                        `/admin/riders/${reviewRider.id}/documents`,
+                        {
+                          method: 'POST',
+                          body: {
+                            cnicStatus: 'REJECTED',
+                            cnicRejectionReason:
+                              docReason.trim() || 'CNIC photo unclear — re-upload front & back',
+                          },
+                        },
+                      );
+                    })
+                  }
+                >
+                  <Ban size={15} />
+                  Reject CNIC
+                </button>
+              </div>
+
+              <div className="two-col">
+                <div className="panel stack" style={{ padding: 12 }}>
+                  <div className="row">
+                    <strong>Driving Licence</strong>
+                    <Status value={reviewRider.profile?.licenceStatus || 'PENDING'} />
+                  </div>
+                  <small>
+                    No: {reviewRider.profile?.licenceNumber || reviewRider.profile?.licenceInfo || 'Not entered'}
+                  </small>
+                  <SecureDocImage
+                    url={reviewRider.documents?.licencePhotoUrl}
+                    alt="Rider driving licence"
+                  />
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <button
+                      type="button"
+                      className="primary"
+                      disabled={busy}
+                      onClick={() =>
+                        void runAdminAction(async () => {
+                          await apiRequest(
+                            `/admin/riders/${reviewRider.id}/documents`,
+                            { method: 'POST', body: { licenceStatus: 'VERIFIED' } },
+                          );
+                        })
+                      }
+                    >
+                      Verify
+                    </button>
+                    <button
+                      type="button"
+                      className="danger-btn"
+                      disabled={busy}
+                      onClick={() =>
+                        void runAdminAction(async () => {
+                          await apiRequest(
+                            `/admin/riders/${reviewRider.id}/documents`,
+                            {
+                              method: 'POST',
+                              body: {
+                                licenceStatus: 'REJECTED',
+                                licenceRejectionReason:
+                                  docReason.trim() || 'Licence photo unclear',
+                              },
+                            },
+                          );
+                        })
+                      }
+                    >
+                      Reject
+                    </button>
+                  </div>
+                </div>
+
+                <div className="panel stack" style={{ padding: 12 }}>
+                  <div className="row">
+                    <strong>Vehicle</strong>
+                    <Status value={reviewRider.profile?.vehicleStatus || 'PENDING'} />
+                  </div>
+                  <small>
+                    Plate: {reviewRider.profile?.vehicleNumber || 'Not entered'} • Payout:{' '}
+                    {reviewRider.profile?.payoutAccountNumber || 'None'}
+                  </small>
+                  <SecureDocImage
+                    url={reviewRider.documents?.vehiclePhotoUrl}
+                    alt="Rider vehicle"
+                  />
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <button
+                      type="button"
+                      className="primary"
+                      disabled={busy}
+                      onClick={() =>
+                        void runAdminAction(async () => {
+                          await apiRequest(
+                            `/admin/riders/${reviewRider.id}/documents`,
+                            { method: 'POST', body: { vehicleStatus: 'VERIFIED' } },
+                          );
+                        })
+                      }
+                    >
+                      Verify
+                    </button>
+                    <button
+                      type="button"
+                      className="danger-btn"
+                      disabled={busy}
+                      onClick={() =>
+                        void runAdminAction(async () => {
+                          await apiRequest(
+                            `/admin/riders/${reviewRider.id}/documents`,
+                            {
+                              method: 'POST',
+                              body: {
+                                vehicleStatus: 'REJECTED',
+                                vehicleRejectionReason:
+                                  docReason.trim() || 'Vehicle plate mismatch',
+                              },
+                            },
+                          );
+                        })
+                      }
+                    >
+                      Reject
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <label>
+                Rejection reason (optional — shown to rider if rejecting)
+                <input
+                  value={docReason}
+                  onChange={(e) => setDocReason(e.target.value)}
+                  placeholder="e.g. Blurry CNIC back photo or expired licence"
+                />
+              </label>
+
+              <div
+                style={{
+                  display: 'flex',
+                  gap: 10,
+                  justifyContent: 'flex-end',
+                  borderTop: '1px solid var(--border)',
+                  paddingTop: 12,
+                }}
+              >
+                <button
+                  type="button"
+                  className="danger-btn"
+                  disabled={busy}
+                  onClick={() =>
+                    void runAdminAction(async () => {
+                      await apiRequest(
+                        `/admin/riders/${reviewRider.id}/approve`,
+                        {
+                          method: 'POST',
+                          body: {
+                            approved: false,
+                            rejectionReason:
+                              docReason.trim() || 'Documents did not pass verification',
+                          },
+                        },
+                      );
+                    })
+                  }
+                >
+                  <Ban size={15} />
+                  Reject rider
+                </button>
+                <button
+                  type="button"
+                  className="primary"
+                  disabled={busy}
+                  onClick={() =>
+                    void runAdminAction(async () => {
+                      await apiRequest(
+                        `/admin/riders/${reviewRider.id}/approve`,
+                        {
+                          method: 'POST',
+                          body: { approved: true, verifyDocuments: true },
+                        },
+                      );
+                    })
+                  }
+                >
+                  <CheckCircle2 size={15} />
+                  Approve rider & verify all
+                </button>
+              </div>
+            </div>
+          </dialog>
         )}
-      </section>
+      </div>
     );
   }
 
   if (page === 'Companies') {
+    const sortedCompanies = [...companies].sort((a, b) => {
+      const aPending = !a.profile?.approved ? 0 : 1;
+      const bPending = !b.profile?.approved ? 0 : 1;
+      return aPending - bPending;
+    });
+
     return (
-      <section className="panel" style={{ padding: 0, overflow: 'hidden' }}>
-        {companies.length ? (
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Company</th>
-                  <th>Zone</th>
-                  <th>Orders</th>
-                  <th>Returns</th>
-                  <th>Pending COD payout</th>
-                  <th>Invoice</th>
-                  <th>Approval</th>
-                </tr>
-              </thead>
-              <tbody>
-                {companies.map((co) => (
-                  <tr key={co.id}>
-                    <td>
-                      <strong>{co.profile?.businessName || co.name}</strong>
-                      <div>
-                        <small>{co.phone}</small>
-                      </div>
-                    </td>
-                    <td>{co.profile?.zone?.name || 'Lahore'}</td>
-                    <td>{co.stats.totalOrders}</td>
-                    <td>{co.stats.returnsPercent}%</td>
-                    <td>{formatPkr(co.stats.pendingCodPaisa)}</td>
-                    <td>
-                      <Status value={co.latestInvoice?.status || 'None'} />
-                    </td>
-                    <td>
-                      {co.profile?.approved ? (
-                        <Status value="Approved" />
-                      ) : (
-                        <button
-                          type="button"
-                          className="primary"
-                          disabled={busy}
-                          onClick={() =>
-                            void runAdminAction(async () => {
-                              await apiRequest(
-                                `/admin/sellers/${co.id}/approve`,
-                                {
-                                  method: 'POST',
-                                  body: { approved: true },
-                                },
-                              );
-                            })
-                          }
-                        >
-                          Approve
-                        </button>
-                      )}
-                    </td>
+      <div className="stack">
+        <section className="panel" style={{ padding: 0, overflow: 'hidden' }}>
+          {sortedCompanies.length ? (
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Company</th>
+                    <th>Zone</th>
+                    <th>Orders</th>
+                    <th>Returns</th>
+                    <th>Pending COD payout</th>
+                    <th>Invoice</th>
+                    <th>Approval</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <EmptyState
-            imageSrc="/empty-orders.jpg"
-            title="No seller companies yet"
-            description="Sellers appear here after registering and verifying their phone."
-          />
+                </thead>
+                <tbody>
+                  {sortedCompanies.map((co) => {
+                    const isPending = !co.profile?.approved;
+                    return (
+                      <tr
+                        key={co.id}
+                        style={
+                          isPending
+                            ? { background: 'var(--warmSection)' }
+                            : undefined
+                        }
+                      >
+                        <td>
+                          <strong>{co.profile?.businessName || co.name}</strong>
+                          <div>
+                            <small>
+                              {co.phone}
+                              {co.profile?.rejectionReason
+                                ? ` • Rejected: ${co.profile.rejectionReason}`
+                                : ''}
+                            </small>
+                          </div>
+                        </td>
+                        <td>{co.profile?.zone?.name || 'Lahore'}</td>
+                        <td>{co.stats.totalOrders}</td>
+                        <td>{co.stats.returnsPercent}%</td>
+                        <td>{formatPkr(co.stats.pendingCodPaisa)}</td>
+                        <td>
+                          <Status value={co.latestInvoice?.status || 'None'} />
+                        </td>
+                        <td>
+                          {co.profile?.approved ? (
+                            <Status value="Approved" />
+                          ) : (
+                            <div style={{ display: 'flex', gap: 6 }}>
+                              <button
+                                type="button"
+                                className="primary"
+                                disabled={busy}
+                                onClick={() =>
+                                  void runAdminAction(async () => {
+                                    await apiRequest(
+                                      `/admin/sellers/${co.id}/approve`,
+                                      {
+                                        method: 'POST',
+                                        body: { approved: true },
+                                      },
+                                    );
+                                  })
+                                }
+                              >
+                                Approve
+                              </button>
+                              <button
+                                type="button"
+                                className="danger-btn"
+                                disabled={busy}
+                                onClick={() => {
+                                  setCompanyRejectReason('');
+                                  setRejectCompany(co);
+                                }}
+                              >
+                                Reject
+                              </button>
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <EmptyState
+              imageSrc="/empty-orders.jpg"
+              title="No seller companies yet"
+              description="Sellers appear here after registering and verifying their phone."
+            />
+          )}
+        </section>
+
+        {rejectCompany && (
+          <dialog open onCancel={() => setRejectCompany(null)}>
+            <form
+              className="stack"
+              onSubmit={async (e) => {
+                e.preventDefault();
+                await runAdminAction(async () => {
+                  await apiRequest(
+                    `/admin/sellers/${rejectCompany.id}/approve`,
+                    {
+                      method: 'POST',
+                      body: {
+                        approved: false,
+                        rejectionReason:
+                          companyRejectReason.trim() ||
+                          'Business verification details incomplete',
+                      },
+                    },
+                  );
+                  setRejectCompany(null);
+                });
+              }}
+            >
+              <div className="row">
+                <h2>
+                  Reject {rejectCompany.profile?.businessName || rejectCompany.name}
+                </h2>
+                <button
+                  type="button"
+                  className="icon"
+                  aria-label="Close"
+                  onClick={() => setRejectCompany(null)}
+                >
+                  <X size={18} />
+                </button>
+              </div>
+              <label>
+                Reason (optional)
+                <input
+                  value={companyRejectReason}
+                  onChange={(e) => setCompanyRejectReason(e.target.value)}
+                  placeholder="e.g. Pickup address could not be verified"
+                />
+              </label>
+              <button type="submit" disabled={busy} className="danger-btn">
+                Confirm rejection
+              </button>
+            </form>
+          </dialog>
         )}
-      </section>
+      </div>
     );
   }
 
@@ -631,14 +1163,12 @@ export function Content({ page }: { page: string }) {
                 />
               </div>
               {d.proofPhotoUrl && (
-                <a
-                  href={d.proofPhotoUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  style={{ fontSize: 13 }}
-                >
-                  Open uploaded proof photo
-                </a>
+                <div style={{ maxWidth: 260 }}>
+                  <SecureDocImage
+                    url={d.proofPhotoUrl}
+                    alt={`House proof for ${d.orderCode}`}
+                  />
+                </div>
               )}
               {d.disputeStatus === 'OPEN' && (
                 <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>

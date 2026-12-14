@@ -8,7 +8,18 @@ let ioInstance: SocketServer | null = null;
 export function attachSocketServer(httpServer: HttpServer): SocketServer {
   const io = new SocketServer(httpServer, {
     cors: {
-      origin: config.corsOrigins,
+      origin: (origin, cb) => {
+        if (!origin) return cb(null, true);
+        if (
+          config.corsOrigins.includes('*') ||
+          config.corsOrigins.includes(origin) ||
+          origin.startsWith('http://localhost:') ||
+          origin.startsWith('http://127.0.0.1:')
+        ) {
+          return cb(null, true);
+        }
+        return cb(null, false);
+      },
       credentials: true,
     },
   });
@@ -78,6 +89,25 @@ export function emitStopUpdated(
   emitToUser(sellerId, 'stop:updated', payload);
   if (riderId) emitToUser(riderId, 'stop:updated', payload);
   emitToAdmins('stop:updated', payload);
+}
+
+export function emitOrderUpdated(sellerId: string, payload: unknown) {
+  emitToUser(sellerId, 'order:updated', payload);
+  emitToAdmins('order:updated', payload);
+}
+
+export function emitWalletUpdated(userId: string, payload: unknown) {
+  emitToUser(userId, 'wallet:updated', payload);
+  emitToAdmins('wallet:updated', { userId, ...(payload as Record<string, unknown>) });
+}
+
+export function emitNotificationNew(userId: string, payload: unknown) {
+  emitToUser(userId, 'notification:new', payload);
+}
+
+export function emitAccountUpdated(userId: string, payload: unknown) {
+  emitToUser(userId, 'account:updated', payload);
+  emitToAdmins('account:updated', { userId, ...(payload as Record<string, unknown>) });
 }
 
 export function emitRiderLocation(riderId: string, payload: unknown) {

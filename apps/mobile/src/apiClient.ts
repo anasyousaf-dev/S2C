@@ -68,6 +68,7 @@ export interface ApiUser {
     payoutAccountTitle: string | null;
     payoutAccountNumber: string | null;
     approved: boolean;
+    rejectionReason?: string | null;
     zone?: ApiZone | null;
   } | null;
   riderProfile?: {
@@ -75,6 +76,14 @@ export interface ApiUser {
     vehicleNumber: string | null;
     cnic: string | null;
     licenceInfo: string | null;
+    licenceNumber?: string | null;
+    payoutMethod?: string | null;
+    payoutAccountTitle?: string | null;
+    payoutAccountNumber?: string | null;
+    hasCnicFront?: boolean;
+    hasCnicBack?: boolean;
+    hasLicencePhoto?: boolean;
+    hasVehiclePhoto?: boolean;
     zoneId: string | null;
     online: boolean;
     currentLat: number | null;
@@ -82,7 +91,11 @@ export interface ApiUser {
     cnicStatus: 'PENDING' | 'VERIFIED' | 'REJECTED';
     licenceStatus: 'PENDING' | 'VERIFIED' | 'REJECTED';
     vehicleStatus: 'PENDING' | 'VERIFIED' | 'REJECTED';
+    cnicRejectionReason?: string | null;
+    licenceRejectionReason?: string | null;
+    vehicleRejectionReason?: string | null;
     approved: boolean;
+    rejectionReason?: string | null;
     zone?: ApiZone | null;
   } | null;
 }
@@ -395,27 +408,43 @@ export async function apiFetch<T>(
 
 let activeSocket: Socket | null = null;
 
-export function connectSocket(
-  onEvent: () => void,
-  onConnection: (online: boolean) => void,
-): () => void {
+export function disconnectSocket() {
   if (activeSocket) {
+    activeSocket.removeAllListeners();
     activeSocket.disconnect();
     activeSocket = null;
   }
+}
+
+export function connectSocket(
+  onEvent: (eventName: string, payload: unknown) => void,
+  onConnection: (online: boolean) => void,
+): () => void {
+  disconnectSocket();
   const socket = io(API_URL, {
     transports: ['websocket', 'polling'],
-    auth: async (cb) => {
-      const token = await getStoredToken('access');
-      cb({ token });
+    reconnection: true,
+    reconnectionAttempts: Infinity,
+    reconnectionDelay: 1000,
+    reconnectionDelayMax: 10000,
+    auth: (cb) => {
+      void getStoredToken('access').then((token) => cb({ token }));
     },
   });
   socket.on('connect', () => onConnection(true));
   socket.on('disconnect', () => onConnection(false));
   socket.on('connect_error', () => onConnection(false));
-  socket.on('batch:offer', () => onEvent());
-  socket.on('batch:updated', () => onEvent());
-  socket.on('stop:updated', () => onEvent());
+  for (const evt of [
+    'batch:offer',
+    'batch:updated',
+    'stop:updated',
+    'order:updated',
+    'wallet:updated',
+    'notification:new',
+    'account:updated',
+  ]) {
+    socket.on(evt, (payload: unknown) => onEvent(evt, payload));
+  }
   activeSocket = socket;
 
   return () => {

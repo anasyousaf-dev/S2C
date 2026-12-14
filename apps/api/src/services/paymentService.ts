@@ -11,6 +11,7 @@ import { prisma } from '../lib/prisma';
 import { AppError } from '../lib/errors';
 import { getPaymentProvider } from '../lib/payment';
 import { notifyUser, postLedgerEntry } from '../lib/ledger';
+import { offerWaitingBatchesForRider } from './batchService';
 
 export interface InitiatePaymentParams {
   userId: string;
@@ -107,7 +108,7 @@ export async function processPaymentCallback(
     throw new AppError(400, 'Invalid payment callback payload or signature', 'INVALID_CALLBACK');
   }
 
-  return prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
     // Row-lock the payment to guarantee idempotency even under simultaneous callbacks
     await tx.$queryRaw`SELECT id FROM "Payment" WHERE id = ${verified.paymentId} FOR UPDATE`;
 
@@ -230,4 +231,18 @@ export async function processPaymentCallback(
 
     return { payment: updatedPayment, alreadyProcessed: false };
   });
+
+  // When a rider tops up deposit or transfers COD cash, immediately offer waiting batches in their zone
+  if (
+    !result.alreadyProcessed &&
+    result.payment.status === PaymentStatus.SUCCEEDED &&
+    (result.payment.purpose === PaymentPurpose.DEPOSIT_TOPUP ||
+      result.payment.purpose === PaymentPurpose.RIDER_COD_TRANSFER)
+  ) {
+    await offerWaitingBatchesForRider(result.payment.userId).catch((err) => {
+      console.error('[payment->dispatch] offerWaitingBatchesForRider error:', err);
+    });
+  }
+
+  return result;
 }

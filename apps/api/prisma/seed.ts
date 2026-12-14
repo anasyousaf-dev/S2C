@@ -141,6 +141,21 @@ export async function seedDatabase(client: PrismaClient = prisma) {
     });
   }
 
+  const defaultZone = await client.zone.findFirst({
+    where: { active: true },
+    orderBy: { createdAt: 'asc' },
+  });
+  if (defaultZone) {
+    await client.riderProfile.updateMany({
+      where: { zoneId: null },
+      data: { zoneId: defaultZone.id },
+    });
+    await client.sellerProfile.updateMany({
+      where: { zoneId: null },
+      data: { zoneId: defaultZone.id },
+    });
+  }
+
   for (const setting of DEFAULT_SETTINGS) {
     await client.setting.upsert({
       where: { key: setting.key },
