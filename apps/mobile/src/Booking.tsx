@@ -10,7 +10,7 @@ import {
 import { phone, type Fields } from '@s2c/shared';
 import PinPicker from './PinPicker';
 import { currentPin } from './native';
-import { MOCK_LABEL_DEFAULT } from './mockUi';
+import { apiFetch, type ApiSellerOrder } from './apiClient';
 import {
   B,
   Input,
@@ -23,17 +23,16 @@ import {
   Panel,
   useTheme,
 } from './ui';
-import { api, mock, field, patch, useApp, run, go } from './store';
+import { field, patch, useApp, run, go } from './store';
 
 export function Booking() {
-  const { f, data, busy } = useApp();
+  const { f, user, zones, busy } = useApp();
   const c = useTheme();
   const [showOptions, setShowOptions] = useState(false);
   const [errors, setErrors] = useState<Fields>({});
 
   const paymentMethod: 'COD' | 'Prepaid' =
     f.Payment === 'Prepaid' ? 'Prepaid' : 'COD';
-  const orderNo = f._orderNo || MOCK_LABEL_DEFAULT.orderNo;
 
   function setVal(key: string, val: string) {
     field(key, val);
@@ -73,44 +72,48 @@ export function Booking() {
   function handleBook() {
     Keyboard.dismiss();
     if (!validate()) return;
-    const cleanAmount = String(
+
+    const rupees = Math.round(
       Number(String(f['COD amount'] || '0').replace(/[^\d.]/g, '')),
     );
-    const payload: Fields = {
-      'Pickup address':
-        f['Pickup address'] ||
-        data?.me.profile['Pickup address'] ||
-        'Liberty Market, Gulberg',
-      'Pickup pin':
-        f['Pickup pin'] || data?.me.profile['Pickup pin'] || '31.5101,74.344',
-      'Contact person': f['Contact person'] || data?.me.name || 'Store manager',
-      'Contact number': f['Contact number'] || data?.me.phone || '03000000001',
-      'Customer name': f['Customer name'].trim(),
-      'Customer phone': f['Customer phone'].trim(),
-      'Delivery address': f['Delivery address'].trim(),
-      'Destination pin': f['Destination pin'] || '31.487,74.323',
-      Description: f.Description || 'Parcel',
-      Category: f.Category || 'Clothing',
-      Weight: f.Weight || '1',
-      'Declared value': cleanAmount,
-      Payment: paymentMethod,
-      'COD amount': paymentMethod === 'COD' ? cleanAmount : '0',
-      Service: f.Service || 'Instant',
-      'Payment method': f['Payment method'] || 'Weekly invoice',
-    };
+    const amountPaisa = rupees * 100;
+    const pinParts = String(f['Destination pin'] || '')
+      .split(',')
+      .map((n) => Number(n.trim()));
+    const lat = Number.isFinite(pinParts[0])
+      ? pinParts[0]
+      : user?.sellerProfile?.pickupLat ?? 31.5101;
+    const lng = Number.isFinite(pinParts[1])
+      ? pinParts[1]
+      : user?.sellerProfile?.pickupLng ?? 74.344;
+    const selectedZone = zones.find((z) => z.name === f.Zone);
 
     void run(async () => {
-      const quote = await api.call('pricing/quote', payload);
-      const result = await api.call(
-        'delivery/book',
-        { ...payload, quote: quote.id },
-        undefined,
-        quote.id,
-      );
-      patch({ step: 0, id: result.id, f: {}, quote: undefined });
+      const result = await apiFetch<{
+        order: ApiSellerOrder;
+        formedBatch: { publicCode: string } | null;
+      }>('/orders', {
+        method: 'POST',
+        body: {
+          customerName: f['Customer name'].trim(),
+          customerPhone: f['Customer phone'].trim(),
+          address: f['Delivery address'].trim(),
+          lat,
+          lng,
+          zoneId: selectedZone?.id || user?.sellerProfile?.zoneId || undefined,
+          amountPaisa,
+          paymentType: paymentMethod === 'Prepaid' ? 'PREPAID' : 'COD',
+          notes: f.Description?.trim() || undefined,
+        },
+      });
+      patch({
+        step: 0,
+        id: result.order.id,
+        f: {},
+      });
       go('Home', true);
       go('Delivery');
-    }, 'Label generated and rider booked.');
+    }, 'Parcel label generated and order saved.');
   }
 
   return (
@@ -125,7 +128,7 @@ export function Booking() {
       <Panel variant="white">
         <Input
           label="Customer name"
-          placeholder={MOCK_LABEL_DEFAULT.customerName}
+          placeholder="Customer full name"
           value={f['Customer name'] || ''}
           errorText={errors['Customer name']}
           on={(v) => setVal('Customer name', v)}
@@ -139,7 +142,7 @@ export function Booking() {
         />
         <Input
           label="Address"
-          placeholder="123 Gulberg III, Lahore"
+          placeholder="House / Street / Block, Lahore"
           leadingIcon={<MapPin size={18} color={c.primary} />}
           value={f['Delivery address'] || ''}
           errorText={errors['Delivery address']}
@@ -147,7 +150,7 @@ export function Booking() {
         />
         <Input
           label="Amount"
-          placeholder="PKR 2,000"
+          placeholder="2000"
           value={f['COD amount'] || ''}
           errorText={errors['COD amount']}
           on={(v) => setVal('COD amount', v)}
@@ -228,27 +231,19 @@ export function Booking() {
 
       {showOptions && (
         <Panel variant="white">
-          <Select
-            label="Saved pickup"
-            values={[
-              'Primary',
-              ...(data?.me.pickups || []).map((x) => x.label),
-            ]}
-            value={
-              data?.me.pickups?.find((x) => x.address === f['Pickup address'])
-                ?.label || 'Primary'
-            }
-            on={(label) => {
-              const selected = data?.me.pickups?.find((x) => x.label === label);
-              field(
-                'Pickup address',
-                selected?.address || data?.me.profile['Pickup address'] || '',
-              );
-              field(
-                'Pickup pin',
-                selected?.pin || data?.me.profile['Pickup pin'] || '',
-              );
-            }}
+          {zones.length > 0 && (
+            <Select
+              label="Delivery zone"
+              values={zones.map((z) => z.name)}
+              value={f.Zone || user?.sellerProfile?.zone?.name || zones[0].name}
+              on={(v) => field('Zone', v)}
+            />
+          )}
+          <Input
+            label="Parcel note"
+            placeholder="Optional handling note"
+            value={f.Description || ''}
+            on={(v) => field('Description', v)}
           />
           <Input
             label="Destination pin"
@@ -265,14 +260,10 @@ export function Booking() {
             title="Use current location"
             on={() =>
               void run(async () => {
-                if (mock) {
-                  field('Destination pin', '31.5101,74.344');
-                  return;
-                }
                 const coords = await currentPin();
                 field(
                   'Destination pin',
-                  `${coords.latitude},${coords.longitude}`,
+                  `${coords.latitude.toFixed(5)},${coords.longitude.toFixed(5)}`,
                 );
               })
             }
@@ -284,15 +275,11 @@ export function Booking() {
       <View style={{ gap: 8 }}>
         <H>Parcel label</H>
         <ParcelLabelPreview
-          orderNo={orderNo}
-          customerName={
-            f['Customer name']?.trim() || MOCK_LABEL_DEFAULT.customerName
-          }
-          address={
-            f['Delivery address']?.trim() || MOCK_LABEL_DEFAULT.address
-          }
+          orderNo="S2C-NEW"
+          customerName={f['Customer name']?.trim() || 'Customer name'}
+          address={f['Delivery address']?.trim() || 'Lahore delivery address'}
           paymentMethod={paymentMethod}
-          amountPkr={f['COD amount']?.trim() || MOCK_LABEL_DEFAULT.amountPkr}
+          amountPkr={f['COD amount']?.trim() || '0'}
         />
       </View>
 

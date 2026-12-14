@@ -21,3 +21,5 @@ google-services.json
 GoogleService-Info.plist
 apps/mobile/android/
 apps/mobile/ios/
+apps/api/uploads/
+apps/api/prisma/dev.db

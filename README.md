@@ -1,35 +1,55 @@
 # S2C · Seller to Customer
 
-S2C connects Lahore businesses with independent delivery riders. This npm workspace contains the seller and rider app, operations console, public parcel tracker and shared client contracts. The Express/MongoDB service belongs in backend and is not included.
+S2C is a same-city parcel delivery platform for Lahore, Pakistan connecting small brands/sellers with verified zone riders.
 
-## Local setup
+## Workspaces
 
-Use Node 22.23 or newer compatible LTS and npm 10. From the root run `npm ci`. Run each desired command in its own terminal.
+| Workspace | Purpose | Default Local URL |
+| --- | --- | --- |
+| `apps/api` | Node.js + Express + TypeScript + Prisma + PostgreSQL 16 + Socket.IO API | `http://localhost:4000` |
+| `apps/mobile` | Expo React Native app (Seller + Rider) | `http://localhost:8081` (`mobile:web`) |
+| `apps/admin` | Operations & Dispatch Admin Console (Vite + React) | `http://localhost:5173` |
+| `apps/tracking` | Public Customer Parcel Tracking Page (Vite + React) | `http://localhost:5174` |
+| `packages/design-tokens` | Flat orange S2C design system tokens & shared web primitives | — |
+| `packages/shared` | Shared domain types, formatting helpers, and contracts | — |
 
-| Command | Destination |
-| --- | --- |
-| `npm run mobile` | Expo Metro. Use a development build for native modules. |
-| `npm run mobile:web` | http://localhost:8081 · browser preview of seller and rider |
-| `npm run admin` | http://localhost:5173 |
-| `npm run tracking` | http://localhost:5174/track/lahore-demo |
+## Local Setup
 
-Use one Metro command at a time. Development defaults to local simulation. Only use fictional data.
+Use Node.js 22+ and npm 10+.
 
-| Demo role | Phone |
-| --- | --- |
-| Seller | 03000000001 |
-| Rider | 03000000002 |
-| Admin | 03000000003 |
+1. **Install dependencies**:
+   ```bash
+   npm install
+   ```
+2. **Start PostgreSQL 16** (Docker):
+   ```bash
+   docker compose up -d postgres
+   ```
+3. **Configure API environment**:
+   ```bash
+   cp apps/api/.env.example apps/api/.env
+   ```
+   Set `ADMIN_PHONE` and `ADMIN_PASSWORD` in `apps/api/.env`. No demo seller or rider accounts are seeded — test through the real registration + OTP flow (in `TEST_MODE=true`, the OTP code is shown in API responses and on the verification screen).
+4. **Run database migrations and seed** (seeds admin account, Lahore zones, and system settings):
+   ```bash
+   npm run api:migrate
+   npm run api:seed
+   ```
+5. **Run services** (in separate terminals):
+   ```bash
+   npm run api          # http://localhost:4000
+   npm run mobile:web   # http://localhost:8081
+   npm run admin        # http://localhost:5173
+   npm run tracking     # http://localhost:5174
+   ```
 
-Demo password `Lahore26` and verification code `246810`. Select Fill demo account on mobile. The console fills its local login automatically. Choose Go online to simulate a rider offer. Select the mobile Demo banner for scenarios, verification, component gallery or data reset. Set Success to recover from simulated failures. Reset the console from Settings. Tracking tokens include lahore-demo, expired and unavailable.
+## Verification & Tests
 
-Each app has an independent in-memory service. Reloading clears demo accounts and orders. Theme, mock pricing, dispatch preferences and scenario can persist. New mobile bookings cannot be tracked in another app until a shared API issues and serves links. GPS, timings, document samples, money and assignments are simulated.
+```bash
+npm run check      # TypeScript check across all workspaces
+npm run lint       # ESLint across apps, packages, tests
+npm test           # Unit tests + backend integration tests (runs against s2c_test DB)
+npm run build      # Production builds for admin, tracking, api
+```
 
-## Engineering
-
-- [Architecture](docs/FRONTEND_ARCHITECTURE.md), [screens](docs/SCREEN_INVENTORY.md), [business](docs/BUSINESS_RULES.md)
-- [Proposed API](docs/API_CONTRACT.md), [assignment](docs/RIDER_ASSIGNMENT.md), [integration](docs/BACKEND_INTEGRATION.md)
-- [Design](docs/DESIGN_SYSTEM.md), [visual audit](docs/DESIGN_AUDIT.md), [testing](docs/TESTING.md)
-- [Contributing](docs/CONTRIBUTING.md), [deployment](docs/DEPLOYMENT.md), [progress and release blockers](docs/DEVELOPMENT_PROGRESS.md)
-
-Development instructions live in AGENTS.md. The project uses the [Apple Design Skill](https://github.com/dickwu/apple-design-skill). Review the CLI before installing with `npx skills add dickwu/apple-design-skill -a codex`. The local installation is ignored. No store approval is implied.
+See [apps/api/README.md](apps/api/README.md) for the complete API endpoint reference, `TEST_MODE` behavior, and environment variables.

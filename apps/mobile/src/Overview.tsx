@@ -7,32 +7,48 @@ import {
   CornerUpLeft,
   Package,
   ArrowRight,
+  AlertCircle,
 } from 'lucide-react-native';
-import { Job, active, stages, money, date } from '@s2c/shared';
-import { useApp, go, patch, openJob, startBooking } from './store';
-import { balances } from './balances';
+import { money } from '@s2c/shared';
+import { apiFetch, type ApiSellerOrder } from './apiClient';
+import { useApp, go, patch, openJob, startBooking, run } from './store';
 import { ActiveBatchCard } from './ActiveTrips';
-import { MOCK_SELLER_DASHBOARD } from './mockUi';
 import { illustrations } from './illustrations';
-import { T, H, Sub, Panel, StatusPill, Row, useTheme } from './ui';
+import {
+  B,
+  T,
+  H,
+  Sub,
+  Panel,
+  StatusPill,
+  Row,
+  EmptyState,
+  useTheme,
+} from './ui';
 
-export const groups = {
-  Active: active,
-  Delivered: (j: Job) => j.status === 'Delivered',
-  Returned: (j: Job) =>
-    j.status === 'Returned' ||
-    j.status === 'Returning to seller' ||
-    j.status === 'Failed delivery',
-  Pending: (j: Job) => stages.indexOf(j.status) < 4,
-};
+export function formatOrderStatus(status: string): string {
+  const map: Record<string, string> = {
+    CREATED: 'Created',
+    IN_BATCH: 'In batch',
+    OUT_FOR_DELIVERY: 'Out for delivery',
+    DELIVERED: 'Completed',
+    FAILED_ATTEMPT: 'Failed',
+    RETURNED: 'Returned',
+    CANCELLED: 'Cancelled',
+  };
+  return map[status] || status;
+}
 
-export function matches(j: Job, filter: string) {
-  return (
-    filter === 'All' ||
-    (Object.hasOwn(groups, filter)
-      ? groups[filter as keyof typeof groups](j)
-      : j.status === filter)
-  );
+export function matchesOrderFilter(order: ApiSellerOrder, filter: string) {
+  if (filter === 'All') return true;
+  if (filter === 'Active') {
+    return ['CREATED', 'IN_BATCH', 'OUT_FOR_DELIVERY'].includes(order.status);
+  }
+  if (filter === 'Delivered') return order.status === 'DELIVERED';
+  if (filter === 'Returned') {
+    return ['FAILED_ATTEMPT', 'RETURNED'].includes(order.status);
+  }
+  return order.status === filter;
 }
 
 export function showJobs(filter = 'All') {
@@ -41,30 +57,29 @@ export function showJobs(filter = 'All') {
 }
 
 export function SellerSummary() {
-  const { me, jobs } = useApp().data!;
+  const {
+    user,
+    sellerOrders,
+    sellerSummary,
+    sellerActiveBatch,
+    sellerWallet,
+    busy,
+  } = useApp();
   const c = useTheme();
-  const { pending } = balances(jobs);
 
-  const isPreview = me.id.startsWith('preview-');
+  const storeName =
+    user?.sellerProfile?.businessName || user?.name || 'Seller Store';
+  const approved = Boolean(user?.sellerProfile?.approved);
   const codMinor =
-    !isPreview && pending > 0
-      ? pending
-      : MOCK_SELLER_DASHBOARD.codToReceiveMinor;
-  const totalOrders =
-    !isPreview && jobs.length > 0
-      ? jobs.length
-      : MOCK_SELLER_DASHBOARD.ordersCount;
-  const deliveredCount =
-    !isPreview && jobs.length > 0
-      ? jobs.filter((j) => j.status === 'Delivered').length
-      : MOCK_SELLER_DASHBOARD.deliveredCount;
-  const returnsCount =
-    !isPreview && jobs.length > 0
-      ? jobs.filter(groups.Returned).length
-      : MOCK_SELLER_DASHBOARD.returnsCount;
+    sellerSummary?.codToReceivePaisa ?? sellerWallet?.codToReceivePaisa ?? 0;
+  const totalOrders = sellerSummary?.totalOrders ?? sellerOrders.length;
+  const deliveredCount = sellerSummary?.deliveredOrders ?? 0;
+  const returnsCount = sellerSummary?.returnedOrders ?? 0;
+  const createdCount = sellerSummary?.createdOrders ?? 0;
+  const minBatchOrders = sellerSummary?.minBatchOrders ?? 5;
+  const payoutLabel = sellerWallet?.payoutScheduleLabel || 'Payout in 2 days';
 
-  const recentJobs = jobs.slice(0, 3);
-  const storeName = me.business || me.name || 'Zainab Store';
+  const recentOrders = sellerOrders.slice(0, 4);
 
   const stats = [
     {
@@ -94,10 +109,27 @@ export function SellerSummary() {
         Assalam-o-Alaikum, {storeName}
       </T>
 
+      {!approved && (
+        <Panel variant="warm">
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+            <AlertCircle size={18} color={c.warning} />
+            <View style={{ flex: 1, gap: 2 }}>
+              <T size={14} semibold color={c.text}>
+                Store awaiting admin approval
+              </T>
+              <Sub size={12}>
+                You can create orders and print labels now. Rider batch dispatch
+                unlocks as soon as admin approves your store.
+              </Sub>
+            </View>
+          </View>
+        </Panel>
+      )}
+
       {/* Solid orange COD hero card with flat dot pattern (tap -> Wallet) */}
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`COD to receive ${money(codMinor)}, ${MOCK_SELLER_DASHBOARD.payoutTiming}. Open wallet`}
+        accessibilityLabel={`COD to receive ${money(codMinor)}, ${payoutLabel}. Open wallet`}
         onPress={() => go('Payments', true)}
         style={({ pressed }) => ({ opacity: pressed ? 0.92 : 1 })}
       >
@@ -122,7 +154,7 @@ export function SellerSummary() {
           >
             <Clock3 size={14} color={c.primaryPressed} />
             <T size={12} semibold color={c.primaryPressed}>
-              {MOCK_SELLER_DASHBOARD.payoutTiming}
+              {payoutLabel}
             </T>
           </View>
         </Panel>
@@ -213,17 +245,41 @@ export function SellerSummary() {
         </Panel>
       </Pressable>
 
-      {/* Active batch card */}
-      <ActiveBatchCard
-        riderName={MOCK_SELLER_DASHBOARD.activeBatch.riderName}
-        deliveredCount={MOCK_SELLER_DASHBOARD.activeBatch.deliveredCount}
-        totalCount={MOCK_SELLER_DASHBOARD.activeBatch.totalCount}
-        onPress={() => {
-          const activeJob = jobs.find(active);
-          if (activeJob) openJob(activeJob.id);
-          else showJobs('Active');
-        }}
-      />
+      {/* Active batch card OR Request rider CTA */}
+      {sellerActiveBatch ? (
+        <ActiveBatchCard
+          riderName={
+            sellerActiveBatch.riderName
+              ? `Rider ${sellerActiveBatch.riderName}`
+              : `${sellerActiveBatch.publicCode} • Matching rider`
+          }
+          deliveredCount={sellerActiveBatch.deliveredStops}
+          totalCount={sellerActiveBatch.totalStops}
+          onPress={() => showJobs('Active')}
+        />
+      ) : createdCount >= minBatchOrders && approved ? (
+        <Panel variant="tint">
+          <T size={15} semibold>
+            {createdCount} orders ready for dispatch
+          </T>
+          <Sub size={12}>
+            Group your created parcels into a zone batch and offer to an online
+            verified rider.
+          </Sub>
+          <B
+            title="Request rider batch"
+            busy={busy}
+            on={() =>
+              void run(async () => {
+                await apiFetch('/seller/batches/request', {
+                  method: 'POST',
+                  body: {},
+                });
+              }, 'Batch formed and offered to an eligible zone rider.')
+            }
+          />
+        </Panel>
+      ) : null}
 
       {/* Recent orders */}
       <View style={{ gap: 12 }}>
@@ -240,67 +296,23 @@ export function SellerSummary() {
           </Pressable>
         </Row>
 
-        <View
-          style={{
-            backgroundColor: c.card,
-            borderRadius: 16,
-            borderWidth: 1,
-            borderColor: c.border,
-            overflow: 'hidden',
-          }}
-        >
-          {recentJobs.length > 0
-            ? recentJobs.map((j, idx) => {
-                const area =
-                  j.fields['Delivery address'].split(',')[0] || 'Lahore';
-                return (
-                  <Pressable
-                    key={j.id}
-                    accessibilityRole="button"
-                    onPress={() => openJob(j.id)}
-                    style={({ pressed }) => ({
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      gap: 12,
-                      padding: 16,
-                      backgroundColor: pressed ? c.primaryTintBg : c.card,
-                      borderTopWidth: idx === 0 ? 0 : 1,
-                      borderColor: c.border,
-                    })}
-                  >
-                    <View
-                      style={{
-                        width: 38,
-                        height: 38,
-                        borderRadius: 10,
-                        backgroundColor: c.primarySoft,
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                      }}
-                    >
-                      <Package size={18} color={c.primaryPressed} />
-                    </View>
-                    <View style={{ flex: 1, gap: 2 }}>
-                      <T size={15} semibold color={c.text}>
-                        {j.id}
-                      </T>
-                      <Sub size={12}>
-                        {area} • {j.quote.km}km • {date(j.created)}
-                      </Sub>
-                    </View>
-                    <StatusPill
-                      value={
-                        j.status === 'Delivered' ? 'Completed' : j.status
-                      }
-                    />
-                  </Pressable>
-                );
-              })
-            : MOCK_SELLER_DASHBOARD.recentOrders.map((o, idx) => (
+        {recentOrders.length > 0 ? (
+          <View
+            style={{
+              backgroundColor: c.card,
+              borderRadius: 16,
+              borderWidth: 1,
+              borderColor: c.border,
+              overflow: 'hidden',
+            }}
+          >
+            {recentOrders.map((order, idx) => {
+              const area = order.zoneName || order.address.split(',')[0] || 'Lahore';
+              return (
                 <Pressable
-                  key={o.id}
+                  key={order.id}
                   accessibilityRole="button"
-                  onPress={() => showJobs('All')}
+                  onPress={() => openJob(order.id)}
                   style={({ pressed }) => ({
                     flexDirection: 'row',
                     alignItems: 'center',
@@ -325,17 +337,30 @@ export function SellerSummary() {
                   </View>
                   <View style={{ flex: 1, gap: 2 }}>
                     <T size={15} semibold color={c.text}>
-                      {o.id}
+                      {order.publicCode}
                     </T>
                     <Sub size={12}>
-                      {o.address.split(',')[0]} • {o.distanceLabel} •{' '}
-                      {o.timeLabel}
+                      {area} • {order.customerName} •{' '}
+                      {order.paymentType === 'COD'
+                        ? money(order.amountPaisa)
+                        : 'Prepaid'}
                     </Sub>
                   </View>
-                  <StatusPill value={o.status} />
+                  <StatusPill value={formatOrderStatus(order.status)} />
                 </Pressable>
-              ))}
-        </View>
+              );
+            })}
+          </View>
+        ) : (
+          <EmptyState
+            illustration={illustrations.emptyOrders}
+            icon={Package}
+            title="No orders yet"
+            description={`Create at least ${minBatchOrders} orders in a zone to dispatch a verified Lahore rider batch.`}
+            actionTitle="Create order"
+            onAction={() => startBooking()}
+          />
+        )}
       </View>
     </View>
   );

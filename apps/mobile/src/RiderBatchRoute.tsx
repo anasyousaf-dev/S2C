@@ -5,20 +5,40 @@ import {
   Navigation,
   Phone,
   AlertCircle,
+  PackageCheck,
 } from 'lucide-react-native';
 import { money } from '@s2c/shared';
 import { MapPanel } from './City';
-import { MOCK_RIDER_BATCH } from './mockUi';
-import { useApp, openStop, patch } from './store';
-import { B, H, Row, StatusPill, Sub, T, useTheme } from './ui';
+import { illustrations } from './illustrations';
+import { apiFetch } from './apiClient';
+import { useApp, openStop, patch, run, go } from './store';
+import { B, EmptyState, H, Row, StatusPill, Sub, T, useTheme } from './ui';
 
 export function RiderBatchRoute() {
   const c = useTheme();
-  const { batchStops } = useApp();
+  const { riderCurrent, batchStops, busy } = useApp();
+  const activeBatch = riderCurrent?.activeBatch;
+
+  if (!activeBatch || !batchStops.length) {
+    return (
+      <EmptyState
+        illustration={illustrations.emptyWaiting}
+        title="No active batch route"
+        description="Go online from Home to accept your next 5–10 order Lahore zone batch."
+        actionTitle="Back to home"
+        onAction={() => go('Home', true)}
+      />
+    );
+  }
+
   const nextStop =
     batchStops.find((s) => s.status === 'next') ||
     batchStops.find((s) => s.status === 'pending') ||
     batchStops[0];
+  const allResolved = batchStops.every(
+    (s) => s.status === 'delivered' || s.status === 'failed',
+  );
+  const needsPickup = activeBatch.status === 'ACCEPTED';
 
   return (
     <View style={{ gap: 16 }}>
@@ -28,7 +48,7 @@ export function RiderBatchRoute() {
         </T>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
           <MapPin size={14} color={c.primary} />
-          <Sub size={12}>Lahore, Pakistan</Sub>
+          <Sub size={12}>{activeBatch.zone.name}, Lahore</Sub>
         </View>
       </Row>
 
@@ -44,14 +64,49 @@ export function RiderBatchRoute() {
           borderColor: c.border,
         }}
       >
-        <T size={22} bold color={c.text}>
-          {MOCK_RIDER_BATCH.id}
-        </T>
+        <Row nowrap>
+          <T size={22} bold color={c.text}>
+            Batch {activeBatch.publicCode}
+          </T>
+          <StatusPill value={activeBatch.status} />
+        </Row>
         <Sub size={14}>
-          {batchStops.length} orders • {MOCK_RIDER_BATCH.distanceKm} km • You
-          earn {money(MOCK_RIDER_BATCH.riderEarningMinor)}
+          {batchStops.length} orders • {activeBatch.totalDistanceKm} km • You
+          earn {money(activeBatch.riderEarningPaisa)}
         </Sub>
       </View>
+
+      {needsPickup && (
+        <B
+          title="Confirm parcel pickup from seller"
+          busy={busy}
+          icon={<PackageCheck size={18} color={c.onPrimary} />}
+          on={() =>
+            void run(async () => {
+              await apiFetch(`/rider/batches/${activeBatch.id}/pickup`, {
+                method: 'POST',
+                body: {},
+              });
+            }, 'Parcels picked up! Orders are now out for delivery.')
+          }
+        />
+      )}
+
+      {allResolved && activeBatch.status !== 'COMPLETED' && (
+        <B
+          title="Complete batch & credit earnings"
+          busy={busy}
+          on={() =>
+            void run(async () => {
+              await apiFetch(`/rider/batches/${activeBatch.id}/complete`, {
+                method: 'POST',
+                body: {},
+              });
+              go('Earnings', true);
+            }, 'Batch completed! Earnings credited for end-of-day payout.')
+          }
+        />
+      )}
 
       {/* Stops list */}
       <View style={{ gap: 10 }}>
@@ -62,7 +117,7 @@ export function RiderBatchRoute() {
           const isFailed = stop.status === 'failed';
           return (
             <Pressable
-              key={stop.orderNo}
+              key={stop.id}
               accessibilityRole="button"
               accessibilityLabel={`Stop ${stop.index}, ${stop.customerName}, ${stop.status}`}
               onPress={() => openStop(idx)}
@@ -153,14 +208,18 @@ export function RiderBatchRoute() {
                   </T>
                 ) : (
                   <T size={15} color={c.textSecondary}>
-                    Stop {stop.index} • Pending
+                    Stop {stop.index} • {stop.customerName}
                   </T>
                 )}
               </View>
 
               {isNext ? (
                 <StatusPill
-                  value={`COD ${money(stop.codMinor)}`}
+                  value={
+                    stop.codMinor > 0
+                      ? `COD ${money(stop.codMinor)}`
+                      : 'Prepaid'
+                  }
                   toneOverride="black"
                 />
               ) : isFailed ? (
@@ -197,9 +256,11 @@ export function RiderBatchRoute() {
             icon={<Phone size={17} color={c.primaryPressed} />}
             on={() => {
               if (!nextStop) return;
-              patch({
-                message: `Calling ${nextStop.customerName} (${nextStop.phone})`,
-              });
+              void Linking.openURL(`tel:${nextStop.phone}`).catch(() =>
+                patch({
+                  message: `Calling ${nextStop.customerName} (${nextStop.phone})`,
+                }),
+              );
             }}
           />
         </View>

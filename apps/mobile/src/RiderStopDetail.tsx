@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { Linking, Pressable, View } from 'react-native';
 import { Image } from 'expo-image';
 import {
   MapPin,
@@ -10,7 +10,8 @@ import {
 } from 'lucide-react-native';
 import { money } from '@s2c/shared';
 import { illustrations } from './illustrations';
-import { useApp, go, back, patch, updateStopStatus } from './store';
+import { apiFetch } from './apiClient';
+import { useApp, go, back, patch, run } from './store';
 import {
   B,
   H,
@@ -24,9 +25,13 @@ import {
   useTheme,
 } from './ui';
 
+// Lightweight proof payload for web/emulator camera button
+const CAPTURED_PROOF_STUB_B64 =
+  'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=';
+
 export function RiderStopDetail() {
   const c = useTheme();
-  const { batchStops, stopIndex } = useApp();
+  const { batchStops, stopIndex, busy } = useApp();
   const stop = batchStops[stopIndex] || batchStops[0];
   const [code, setCode] = useState('');
   const [codeError, setCodeError] = useState('');
@@ -38,17 +43,19 @@ export function RiderStopDetail() {
   const readyToDeliver = code.length === 4 && photoTaken;
 
   function handleMarkDelivered() {
-    if (code.length < 4) {
-      setCodeError('Enter the 4-digit delivery code from the customer.');
-      return;
-    }
-    if (!photoTaken) {
-      setCodeError('Capture doorstep photo proof before marking delivered.');
-      return;
-    }
     setCodeError('');
-    updateStopStatus(stopIndex, 'delivered', 'Just now');
-    setDeliveredSheet(true);
+    void run(async () => {
+      await apiFetch(`/rider/stops/${stop.id}/delivered`, {
+        method: 'POST',
+        body: {
+          ...(code.trim() ? { deliveryCode: code.trim() } : {}),
+          ...(photoTaken ? { photoBase64: CAPTURED_PROOF_STUB_B64 } : {}),
+          lat: stop.lat,
+          lng: stop.lng,
+        },
+      });
+      setDeliveredSheet(true);
+    });
   }
 
   return (
@@ -100,9 +107,11 @@ export function RiderStopDetail() {
           title={`Call ${stop.customerName} • ${stop.phone}`}
           icon={<Phone size={16} color={c.primaryPressed} />}
           on={() =>
-            patch({
-              message: `Call logged to ${stop.customerName} (${stop.phone})`,
-            })
+            void Linking.openURL(`tel:${stop.phone}`).catch(() =>
+              patch({
+                message: `Call logged to ${stop.customerName} (${stop.phone})`,
+              }),
+            )
           }
         />
       </Panel>
@@ -205,10 +214,11 @@ export function RiderStopDetail() {
 
       <View style={{ gap: 10 }}>
         <B
+          busy={busy}
           title={
             readyToDeliver
               ? 'Mark delivered'
-              : 'Mark delivered (code + photo required)'
+              : 'Mark delivered (code + photo recommended)'
           }
           on={handleMarkDelivered}
         />
@@ -220,7 +230,7 @@ export function RiderStopDetail() {
         />
       </View>
 
-      {/* Success Delivered Confirmation Sheet with illustration */}
+      {/* Success Delivered Confirmation Sheet */}
       <Sheet
         open={deliveredSheet}
         close={() => {
@@ -250,7 +260,7 @@ export function RiderStopDetail() {
             Stop {stop.index} delivered!
           </T>
           <Sub size={14} align="center">
-            Verified with delivery code and doorstep photo.{' '}
+            Verified handover recorded.{' '}
             {stop.codMinor > 0
               ? `${money(stop.codMinor)} added to Cash to transfer.`
               : 'Prepaid order cleared.'}
@@ -260,7 +270,6 @@ export function RiderStopDetail() {
               title="Back to batch route"
               on={() => {
                 setDeliveredSheet(false);
-                patch({ message: `Stop ${stop.index} marked delivered.` });
                 back();
               }}
             />

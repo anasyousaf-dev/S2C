@@ -15,12 +15,20 @@ import {
   EyeOff,
   ArrowRight,
   X,
+  RefreshCw,
 } from 'lucide-react';
-import { Brand, Boundary } from '@s2c/design-tokens/web';
-import { api, state, patch, load, act } from './service';
+import { Brand, Boundary, LoadingSkeleton } from '@s2c/design-tokens/web';
+import {
+  state,
+  bootstrapAdmin,
+  loginAdmin,
+  logoutAdmin,
+  loadAllAdminData,
+  runAdminAction,
+  apiRequest,
+} from './service';
 import { Dashboard } from './Dashboard';
 import { Content } from './Records';
-import { ADMIN_BATCHES, type AdminBatch } from './mockAdmin';
 import '@s2c/design-tokens/web.css';
 import './style.css';
 
@@ -35,14 +43,9 @@ const SIDEBAR_ITEMS = [
 ] as const;
 
 function App() {
-  const { data, error, busy, offline } = state();
-  const [previewMode, setPreviewMode] = useState(() => {
-    const params = new URLSearchParams(window.location.search);
-    return params.get('view') !== 'signin';
-  });
+  const { user, error, busy, loading, offline, companies, overview } = state();
   const [reveal, show] = useState(false);
   const [newBatchOpen, setNewBatchOpen] = useState(false);
-  const [batches, setBatches] = useState<AdminBatch[]>(ADMIN_BATCHES);
   const location = useLocation();
 
   const currentItem =
@@ -50,13 +53,25 @@ function App() {
     SIDEBAR_ITEMS[0];
   const page = currentItem.name;
 
-  const signedIn = !!data || previewMode;
+  useEffect(() => {
+    void bootstrapAdmin();
+  }, []);
 
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [page]);
 
-  if (!signedIn) {
+  if (!user) {
+    if (loading) {
+      return (
+        <main className="login">
+          <div style={{ width: 'min(480px, 100%)' }}>
+            <LoadingSkeleton rows={4} />
+          </div>
+        </main>
+      );
+    }
+
     return (
       <main className="login">
         <div className="access">
@@ -87,19 +102,14 @@ function App() {
             onSubmit={(e) => {
               e.preventDefault();
               const fields = Object.fromEntries(new FormData(e.currentTarget));
-              void act(async () => {
-                await api.call('auth/login', {
-                  Role: 'Admin',
-                  Phone: String(fields.Phone),
-                  Password: String(fields.Password),
-                });
-                await load();
-              });
+              void loginAdmin(String(fields.Phone), String(fields.Password));
             }}
           >
             <div className="stack" style={{ gap: 4 }}>
               <h1>Operations sign in</h1>
-              <p>Enter your admin phone and password to manage Lahore operations.</p>
+              <p>
+                Enter your admin phone and password to manage Lahore operations.
+              </p>
             </div>
 
             <label>
@@ -139,18 +149,18 @@ function App() {
               {busy ? 'Signing in…' : 'Sign in'}
               <ArrowRight size={16} />
             </button>
-            <button
-              type="button"
-              className="btn-outline"
-              onClick={() => setPreviewMode(true)}
-            >
-              Open UI preview
-            </button>
           </form>
         </div>
       </main>
     );
   }
+
+  const todayLabel = new Date().toLocaleDateString('en-PK', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
 
   return (
     <div className="shell">
@@ -172,9 +182,18 @@ function App() {
 
         <div className="sidebar-footer">
           <div className="admin-profile">
-            <div className="avatar-chip">AL</div>
+            <div className="avatar-chip">
+              {user.name
+                .split(/\s+/)
+                .slice(0, 2)
+                .map((p) => p[0])
+                .join('')
+                .toUpperCase()}
+            </div>
             <div className="admin-copy">
-              <strong style={{ display: 'block', fontSize: 14 }}>Admin</strong>
+              <strong style={{ display: 'block', fontSize: 14 }}>
+                {user.name}
+              </strong>
               <small>Lahore, Pakistan</small>
             </div>
           </div>
@@ -182,10 +201,7 @@ function App() {
             type="button"
             className="btn-outline"
             style={{ width: '100%', justifyContent: 'flex-start' }}
-            onClick={() => {
-              setPreviewMode(false);
-              patch({ data: undefined });
-            }}
+            onClick={() => void logoutAdmin()}
           >
             <LogOut size={16} />
             <span className="nav-label">Sign out</span>
@@ -204,14 +220,23 @@ function App() {
               flexWrap: 'wrap',
             }}
           >
-            <span className="date-pill">Tue, 3 Sep 2024 • Lahore, Pakistan</span>
+            <span className="date-pill">{todayLabel} • Lahore, Pakistan</span>
+            <button
+              type="button"
+              className="btn-outline"
+              disabled={loading || busy}
+              onClick={() => void loadAllAdminData()}
+            >
+              <RefreshCw size={15} />
+              Refresh
+            </button>
             <button
               type="button"
               className="primary"
               onClick={() => setNewBatchOpen(true)}
             >
               <Plus size={16} />
-              New batch
+              Form batch
             </button>
           </div>
         </header>
@@ -222,10 +247,12 @@ function App() {
           </p>
         )}
 
-        {page === 'Overview' ? (
-          <Dashboard batches={batches} />
+        {loading && !overview ? (
+          <LoadingSkeleton rows={6} />
+        ) : page === 'Overview' ? (
+          <Dashboard />
         ) : (
-          <Content page={page} data={data} batches={batches} />
+          <Content page={page} />
         )}
       </main>
 
@@ -233,39 +260,23 @@ function App() {
         <dialog open onCancel={() => setNewBatchOpen(false)}>
           <form
             className="stack"
-            onSubmit={(e) => {
+            onSubmit={async (e) => {
               e.preventDefault();
               const fd = new FormData(e.currentTarget);
-              const company = String(fd.get('company') || 'Zainab Store');
-              const zone = String(
-                fd.get('zone') || 'Gulberg',
-              ) as AdminBatch['zone'];
-              const rider = 'Rider: ' + String(fd.get('rider') || 'Ahmed R.');
-              const stopsCount = Number(fd.get('stops') || 5);
-              const nextBatch: AdminBatch = {
-                id: 'B-' + (10235 + batches.length),
-                company,
-                rider,
-                zone,
-                stopsCount,
-                status: 'Active',
-                stops: [
-                  {
-                    index: 1,
-                    orderNo: 'S2C-88450',
-                    customer: 'Ayesha Khan',
-                    address: `${zone}, Lahore`,
-                    codMinor: 200000,
-                    status: 'Active',
-                  },
-                ],
-              };
-              setBatches((prev) => [nextBatch, ...prev]);
-              setNewBatchOpen(false);
+              const sellerId = String(fd.get('sellerId') || '');
+              const zoneId = String(fd.get('zoneId') || '') || undefined;
+              if (!sellerId) return;
+              await runAdminAction(async () => {
+                await apiRequest('/admin/batches/form', {
+                  method: 'POST',
+                  body: { sellerId, zoneId, force: true },
+                });
+                setNewBatchOpen(false);
+              });
             }}
           >
             <div className="row">
-              <h2>Create new batch</h2>
+              <h2>Form batch from created orders</h2>
               <button
                 type="button"
                 className="icon"
@@ -276,34 +287,31 @@ function App() {
               </button>
             </div>
             <label>
-              Company
-              <input name="company" required placeholder="Zainab Store" />
-            </label>
-            <label>
-              Zone
-              <select name="zone" defaultValue="Gulberg">
-                <option value="Gulberg">Gulberg</option>
-                <option value="DHA">DHA</option>
-                <option value="Johar Town">Johar Town</option>
-                <option value="Model Town">Model Town</option>
+              Seller company
+              <select name="sellerId" required defaultValue="">
+                <option value="" disabled>
+                  Select a seller
+                </option>
+                {companies.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.profile?.businessName || c.name} ({c.phone})
+                  </option>
+                ))}
               </select>
             </label>
             <label>
-              Rider
-              <input name="rider" required placeholder="Ahmed R." />
+              Zone (optional — auto-selects largest queue)
+              <select name="zoneId" defaultValue="">
+                <option value="">Auto-detect zone</option>
+                {(overview?.zones || []).map((z) => (
+                  <option key={z.id} value={z.id}>
+                    {z.name}
+                  </option>
+                ))}
+              </select>
             </label>
-            <label>
-              Stops (min 5)
-              <input
-                name="stops"
-                type="number"
-                min={5}
-                max={10}
-                defaultValue={5}
-              />
-            </label>
-            <button type="submit" className="primary">
-              Create batch
+            <button type="submit" disabled={busy} className="primary">
+              {busy ? 'Forming…' : 'Force-form batch'}
             </button>
           </form>
         </dialog>

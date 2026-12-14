@@ -5,7 +5,7 @@ import { Store, Bike, KeyRound, ShieldCheck } from 'lucide-react-native';
 import { phone, type Fields } from '@s2c/shared';
 import { Welcome, Roles } from './Welcome';
 import { illustrations } from './illustrations';
-import { LAHORE_ZONES } from './mockUi';
+import { apiFetch, ApiRequestError } from './apiClient';
 import {
   B,
   Sub,
@@ -19,7 +19,6 @@ import {
   T,
 } from './ui';
 import {
-  api,
   go,
   back,
   field,
@@ -31,22 +30,35 @@ import {
 } from './store';
 
 const VEHICLE_TYPES = ['Motorcycle', 'Bicycle', 'Car', 'Loader'];
+const FALLBACK_ZONE_NAMES = [
+  'Gulberg',
+  'DHA',
+  'Johar Town',
+  'Model Town',
+  'Bahria Town',
+  'Garden Town',
+  'Cantt',
+];
 
 function maskPhone(raw?: string) {
-  const digits = (raw || '03001234567').replace(/\D/g, '');
-  if (digits.length < 7) return raw || '0300 •••• 567';
+  const digits = (raw || '').replace(/\D/g, '');
+  if (digits.length < 7) return raw || 'your mobile';
   return `${digits.slice(0, 4)} •••• ${digits.slice(-3)}`;
 }
 
 export function Auth() {
   const c = useTheme();
-  const { page, f, step, busy, error } = useApp();
+  const { page, f, step, busy, error, zones, devOtp } = useApp();
   const rider = f.Role === 'Rider';
   const register = page === 'Register';
   const login = page === 'Sign in';
   const verify = page === 'Verify phone';
   const [fieldErrors, setFieldErrors] = useState<Fields>({});
   const [resendSeconds, setResendSeconds] = useState(30);
+
+  const zoneOptions = zones.length
+    ? zones.map((z) => z.name)
+    : FALLBACK_ZONE_NAMES;
 
   useEffect(() => {
     setFieldErrors({});
@@ -82,16 +94,16 @@ export function Auth() {
       else if (!phone(f.Phone))
         errs.Phone = 'Use a Pakistani mobile number (03XX XXXXXXX).';
       if (!f.Password?.trim()) errs.Password = 'Enter your password.';
-      else if (f.Password.length < 8)
-        errs.Password = 'Password must be at least 8 characters.';
+      else if (f.Password.length < 6)
+        errs.Password = 'Password must be at least 6 characters.';
     } else if (register) {
       if (!f.Name?.trim()) errs.Name = 'Enter your full name.';
       if (!f.Phone?.trim()) errs.Phone = 'Enter your phone number.';
       else if (!phone(f.Phone))
         errs.Phone = 'Use a Pakistani mobile number (03XX XXXXXXX).';
       if (!f.Password?.trim()) errs.Password = 'Create a password.';
-      else if (f.Password.length < 8)
-        errs.Password = 'Password must be at least 8 characters.';
+      else if (f.Password.length < 6)
+        errs.Password = 'Password must be at least 6 characters.';
       if (rider) {
         if (!f.Vehicle?.trim()) errs.Vehicle = 'Select your vehicle type.';
         if (!f.Zone?.trim()) errs.Zone = 'Select your Lahore zone.';
@@ -108,8 +120,8 @@ export function Auth() {
       if (!f.OTP || f.OTP.length < 6) {
         errs.OTP = 'Enter the 6-digit verification code.';
       }
-      if (f.flow === 'Reset' && (!f.Password || f.Password.length < 8)) {
-        errs.Password = 'Choose a new password with at least 8 characters.';
+      if (f.flow === 'Reset' && (!f.Password || f.Password.length < 6)) {
+        errs.Password = 'Choose a new password with at least 6 characters.';
       }
     } else {
       if (!f.Phone?.trim()) errs.Phone = 'Enter your registered phone number.';
@@ -124,44 +136,130 @@ export function Auth() {
     Keyboard.dismiss();
     if (!validate()) return;
     void run(async () => {
+      const apiRole = f.Role === 'Rider' ? 'RIDER' : 'SELLER';
       if (login) {
-        const result = await api.call('auth/login', {
-          Phone: f.Phone,
-          Password: f.Password,
-          Role: f.Role || 'Seller',
+        try {
+          const result = await apiFetch<{
+            accessToken: string;
+            refreshToken: string;
+          }>('/auth/login', {
+            method: 'POST',
+            skipAuth: true,
+            body: {
+              phone: f.Phone,
+              password: f.Password,
+              role: apiRole,
+            },
+          });
+          await saveToken(result.accessToken, result.refreshToken);
+          await refresh();
+          patch({ f: {}, step: 0, devOtp: '' });
+          go('Home', true);
+          return;
+        } catch (err) {
+          if (
+            err instanceof ApiRequestError &&
+            err.code === 'OTP_REQUIRED' &&
+            err.payload
+          ) {
+            const otpObj = err.payload.otp as { devOtp?: string } | undefined;
+            patch({
+              devOtp: otpObj?.devOtp || '',
+              f: { ...f, flow: 'Register' },
+            });
+            go('Verify phone');
+            return;
+          }
+          throw err;
+        }
+      }
+
+      if (register) {
+        const selectedZone = zones.find((z) => z.name === f.Zone);
+        const result = await apiFetch<{
+          phone: string;
+          otp: { devOtp?: string };
+        }>('/auth/register', {
+          method: 'POST',
+          skipAuth: true,
+          body: {
+            role: apiRole,
+            name: f.Name.trim(),
+            phone: f.Phone.trim(),
+            password: f.Password,
+            ...(apiRole === 'SELLER'
+              ? {
+                  businessName: f.Business.trim(),
+                  pickupAddress: f['Pickup address'].trim(),
+                  zoneId: selectedZone?.id || f.Zone || undefined,
+                }
+              : {
+                  vehicleType: f.Vehicle.trim(),
+                  zoneId: selectedZone?.id || f.Zone || undefined,
+                }),
+          },
         });
-        await saveToken(result.token);
+        patch({
+          devOtp: result.otp?.devOtp || '',
+          f: { ...f, Phone: result.phone, flow: 'Register' },
+        });
+        go('Verify phone');
+        return;
+      }
+
+      if (verify) {
+        if (f.flow === 'Reset') {
+          await apiFetch('/auth/forgot-password', {
+            method: 'POST',
+            skipAuth: true,
+            body: {
+              phone: f.Phone,
+              code: f.OTP,
+              newPassword: f.Password,
+            },
+          });
+          patch({
+            step: 0,
+            devOtp: '',
+            f: { Phone: f.Phone, Role: f.Role || 'Seller' },
+            message: 'Password updated. Sign in with your new password.',
+          });
+          go('Sign in', true);
+          return;
+        }
+
+        const verified = await apiFetch<{
+          accessToken: string;
+          refreshToken: string;
+        }>('/auth/otp/verify', {
+          method: 'POST',
+          skipAuth: true,
+          body: {
+            phone: f.Phone,
+            code: f.OTP,
+            purpose: 'REGISTER',
+          },
+        });
+        await saveToken(verified.accessToken, verified.refreshToken);
         await refresh();
-        patch({ f: {}, step: 0 });
+        patch({ f: {}, step: 0, devOtp: '' });
         go('Home', true);
         return;
       }
-      if (verify) {
-        if (f.flow === 'Reset') {
-          await api.call('auth/reset', {
-            Role: f.Role || 'Seller',
-            Phone: f.Phone,
-            Password: f.Password,
-            OTP: f.OTP,
-          });
-        } else {
-          await api.call('auth/register', {
-            ...f,
-            Role: f.Role || 'Seller',
-            Email: f.Email || 'account@s2c.pk',
-            Motorcycle: f.Vehicle || 'Motorcycle',
-            'Pickup address': f['Pickup address'] || 'Gulberg III, Lahore',
-          });
-        }
-        patch({ step: 0, f: { Phone: f.Phone, Role: f.Role || 'Seller' } });
-        go('Sign in', true);
-        return;
-      }
-      await api.call('auth/otp', {
-        Phone: f.Phone,
-        Role: f.Role || 'Seller',
+
+      // Forgot password step 1: request OTP
+      const forgotRes = await apiFetch<{ otp?: { devOtp?: string } }>(
+        '/auth/forgot-password',
+        {
+          method: 'POST',
+          skipAuth: true,
+          body: { phone: f.Phone },
+        },
+      );
+      patch({
+        devOtp: forgotRes.otp?.devOtp || '',
+        f: { ...f, flow: 'Reset' },
       });
-      field('flow', register ? 'Register' : 'Reset');
       go('Verify phone');
     });
   }
@@ -286,6 +384,27 @@ export function Auth() {
               Enter the 6-digit code sent to {maskPhone(f.Phone)}
             </Sub>
           </View>
+          {!!devOtp && (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => updateField('OTP', devOtp)}
+              style={{
+                width: '100%',
+                padding: 12,
+                borderRadius: 12,
+                backgroundColor: c.warningSoft,
+                borderWidth: 1,
+                borderColor: c.warning,
+                alignItems: 'center',
+                gap: 4,
+              }}
+            >
+              <T size={13} semibold color={c.warning}>
+                TEST_MODE verification code: {devOtp}
+              </T>
+              <Sub size={12}>Tap here to fill code automatically</Sub>
+            </Pressable>
+          )}
         </View>
       )}
 
@@ -382,7 +501,7 @@ export function Auth() {
                   <Select
                     label="Zone"
                     value={f.Zone || ''}
-                    values={[...LAHORE_ZONES]}
+                    values={zoneOptions}
                     on={(v) => updateField('Zone', v)}
                   />
                   {fieldErrors.Zone ? (
@@ -397,7 +516,7 @@ export function Auth() {
                 <Input
                   label="Business name"
                   variant="auth"
-                  placeholder="Zainab Store"
+                  placeholder="Your store name"
                   value={f.Business || ''}
                   errorText={fieldErrors.Business}
                   on={(v) => updateField('Business', v)}
@@ -405,11 +524,22 @@ export function Auth() {
                 <Input
                   label="Pickup address"
                   variant="auth"
-                  placeholder="123 Gulberg III, Lahore"
+                  placeholder="Shop address in Lahore"
                   value={f['Pickup address'] || ''}
                   errorText={fieldErrors['Pickup address']}
                   on={(v) => updateField('Pickup address', v)}
                 />
+                <View style={{ gap: 6 }}>
+                  <T size={14} semibold>
+                    Pickup zone
+                  </T>
+                  <Select
+                    label="Zone"
+                    value={f.Zone || ''}
+                    values={zoneOptions}
+                    on={(v) => updateField('Zone', v)}
+                  />
+                </View>
               </>
             )}
             <View style={{ gap: 4 }}>
@@ -478,14 +608,23 @@ export function Auth() {
                   title="Resend code"
                   on={() => {
                     setResendSeconds(30);
-                    void run(
-                      () =>
-                        api.call('auth/otp', {
-                          Phone: f.Phone,
-                          Role: f.Role || 'Seller',
-                        }),
-                      'New verification code sent.',
-                    );
+                    void run(async () => {
+                      const res = await apiFetch<{ otp?: { devOtp?: string } }>(
+                        '/auth/otp/send',
+                        {
+                          method: 'POST',
+                          skipAuth: true,
+                          body: {
+                            phone: f.Phone,
+                            purpose:
+                              f.flow === 'Reset'
+                                ? 'FORGOT_PASSWORD'
+                                : 'REGISTER',
+                          },
+                        },
+                      );
+                      patch({ devOtp: res.otp?.devOtp || '' });
+                    }, 'New verification code sent.');
                   }}
                 />
               )}
@@ -537,8 +676,8 @@ export function Auth() {
                 WhatsApp & SMS security
               </T>
               <Sub size={12}>
-                Verification codes expire after 2 minutes. Never share your code
-                with anyone.
+                Verification codes expire after 10 minutes. Never share your
+                code with anyone.
               </Sub>
             </View>
           </View>

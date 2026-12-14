@@ -9,7 +9,10 @@ import {
   Text,
   AppState,
 } from 'react-native';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import {
+  SafeAreaView,
+  useSafeAreaInsets,
+} from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import NetInfo from '@react-native-community/netinfo';
 import {
@@ -30,35 +33,23 @@ import {
 import { light, dark } from '../src/theme';
 import {
   useApp,
-  api,
-  mock,
   go,
   get,
-  run,
   refresh,
   patch,
   reset,
   back,
   startBooking,
   token,
-  openPreviewScreen,
+  loadZones,
+  subscribeLive,
 } from '../src/store';
-import {
-  T,
-  Sub,
-  H,
-  Theme,
-  B,
-  Panel,
-  Logo,
-  LoadingState,
-} from '../src/ui';
+import { T, Sub, H, Theme, B, Panel, Logo, LoadingState } from '../src/ui';
 import { Auth } from '../src/Auth';
 import { Booking } from '../src/Booking';
 import {
   Home,
   BatchOfferScreen,
-  RiderStep,
   Delivery,
   Deliveries,
   Finance,
@@ -85,7 +76,7 @@ export function ErrorBoundary({ retry }: { retry: () => void }) {
 
 function Screen() {
   const c = React.useContext(Theme);
-  const { page, data } = useApp();
+  const { page, user } = useApp();
 
   if (page === 'Privacy policy') {
     return (
@@ -115,7 +106,7 @@ function Screen() {
       </Panel>
     );
   }
-  if (!data) return <Auth />;
+  if (!user) return <Auth />;
   switch (page) {
     case 'Home':
       return <Home />;
@@ -145,7 +136,7 @@ function Screen() {
 export default function Root() {
   const {
     page,
-    data,
+    user,
     id,
     history,
     step,
@@ -154,27 +145,29 @@ export default function Root() {
     offline,
     busy,
     themeMode,
+    notifications,
+    riderCurrent,
   } = useApp();
-  const seller = data?.me.role === 'Seller';
-  const rider = data?.me.role === 'Rider';
+  const seller = user?.role === 'SELLER';
+  const rider = user?.role === 'RIDER';
   const isDark = themeMode === 'Dark';
   const c = isDark ? dark : light;
   const insets = useSafeAreaInsets();
 
-  const [restoring, restore] = useState(!mock);
-  const [network, online] = useState(true);
+  const [restoring, setRestoring] = useState(true);
+  const [network, setNetwork] = useState(true);
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
 
-  const signed = !!data;
-  const isPreview = !!data?.me.id.startsWith('preview-');
+  const signed = !!user;
   const welcome = page === 'Welcome';
   const home = page === 'Home';
   const isCreate = page === 'New Delivery';
-  const isWallet = page === 'Payments' || page === 'Earnings' || page === 'Cash';
-  const unread = data?.notices.some((n) => !n.read);
+  const isWallet =
+    page === 'Payments' || page === 'Earnings' || page === 'Cash';
+  const unread = notifications.some((n) => !n.readAt);
 
-  useOperationalLocation(isPreview ? undefined : data);
-  useNotificationNavigation(signed && !isPreview);
+  useOperationalLocation(user, Boolean(riderCurrent?.activeBatch));
+  useNotificationNavigation(signed);
 
   // Inject web CSS so browser autofill matches warm input fill (no blue autofill background)
   useEffect(() => {
@@ -197,46 +190,12 @@ export default function Root() {
     }
   }, [c.text]);
 
-  // Dev-only URL route helper for automated UI QA screenshots (no visible UI chrome)
-  useEffect(() => {
-    if (!mock || Platform.OS !== 'web' || typeof window === 'undefined') return;
-    const view = new URLSearchParams(window.location.search).get('view');
-    if (!view) return;
-    const routeMap: Record<
-      string,
-      ['Auth' | 'Seller' | 'Rider', string]
-    > = {
-      welcome: ['Auth', 'Welcome'],
-      role: ['Auth', 'Choose your role'],
-      signin: ['Auth', 'Sign in'],
-      register: ['Auth', 'Register'],
-      otp: ['Auth', 'Verify phone'],
-      'seller-home': ['Seller', 'Home'],
-      'seller-orders': ['Seller', 'Deliveries'],
-      'order-detail': ['Seller', 'Delivery'],
-      'create-order': ['Seller', 'New Delivery'],
-      'seller-wallet': ['Seller', 'Payments'],
-      'seller-profile': ['Seller', 'Profile'],
-      'rider-home': ['Rider', 'Home'],
-      'batch-offer': ['Rider', 'Batch offer'],
-      'batch-route': ['Rider', 'Batch route'],
-      'stop-detail': ['Rider', 'Stop detail'],
-      'failed-attempt': ['Rider', 'Failed attempt'],
-      'rider-wallet': ['Rider', 'Earnings'],
-      'rider-profile': ['Rider', 'Profile'],
-      notifications: ['Seller', 'Notifications'],
-    };
-    const match = routeMap[view];
-    if (match) {
-      openPreviewScreen(match[0], match[1]);
-    }
-  }, []);
-
   useEffect(() => {
     scroll.current?.scrollTo({ y: 0, animated: false });
   }, [page, step, error, id]);
 
   useEffect(() => {
+    void loadZones();
     const sub =
       Platform.OS === 'android'
         ? BackHandler.addEventListener('hardwareBackPress', back)
@@ -244,30 +203,26 @@ export default function Root() {
     const off = NetInfo.addEventListener((s) => {
       const connected =
         s.isConnected !== false && s.isInternetReachable !== false;
-      online(connected);
-      if (
-        connected &&
-        get().offline &&
-        get().data &&
-        !get().data?.me.id.startsWith('preview-') &&
-        !get().busy
-      ) {
+      setNetwork(connected);
+      if (connected && get().offline && get().user && !get().busy) {
         void refresh().catch(() => patch({ offline: true }));
       }
     });
-    if (!mock) {
-      void token()
-        .then(async (t) => {
-          if (t) {
-            await run(async () => {
-              await refresh();
-              go('Home', true);
-            });
+
+    void token()
+      .then(async (t) => {
+        if (t) {
+          await refresh();
+          if (get().user) {
+            go('Home', true);
           }
-        })
-        .catch(() => patch({ error: 'Sign in again to continue.' }))
-        .finally(() => restore(false));
-    }
+        }
+      })
+      .catch(() => {
+        patch({ error: '' });
+      })
+      .finally(() => setRestoring(false));
+
     return () => {
       sub?.remove();
       off();
@@ -275,7 +230,7 @@ export default function Root() {
   }, []);
 
   useEffect(() => {
-    if (!signed || isPreview) return;
+    if (!signed) return;
     const controller = new AbortController();
     let running = false;
     const sync = () => {
@@ -290,18 +245,20 @@ export default function Root() {
           running = false;
         });
     };
-    const interval = setInterval(sync, mock ? 3000 : 30000);
-    const off = api.subscribe(sync, (v) => patch({ offline: !v }));
+    const interval = setInterval(sync, 15000);
+    const disconnectSocket = subscribeLive(sync, (v) =>
+      patch({ offline: !v && !network }),
+    );
     const listener = AppState.addEventListener('change', (s) => {
       if (s === 'active') sync();
     });
     return () => {
       controller.abort();
-      off();
+      disconnectSocket();
       clearInterval(interval);
       listener.remove();
     };
-  }, [signed, isPreview]);
+  }, [signed, network]);
 
   const sellerTabs = [
     { key: 'Home', label: 'Home', Icon: House },
@@ -369,7 +326,7 @@ export default function Root() {
             </View>
           )}
 
-          {/* Clean Production Header (NO Screens chip, NO header theme toggle) */}
+          {/* Clean Production Header */}
           <View
             style={{
               flexDirection: 'row',
@@ -488,9 +445,7 @@ export default function Root() {
             {restoring ? <LoadingState rows={4} /> : <Screen key={page} />}
           </ScrollView>
 
-          {page === 'Delivery' && data && <RiderStep />}
-
-          {/* Fixed Bottom Tab Bar with single soft shadow & safe-area padding */}
+          {/* Fixed Bottom Tab Bar with safe-area padding */}
           {showBottomTabs && (
             <View
               style={{

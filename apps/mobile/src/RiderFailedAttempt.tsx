@@ -4,40 +4,61 @@ import { Image } from 'expo-image';
 import {
   Camera,
   Phone,
-  MessageCircle,
   CheckCircle2,
   ShieldAlert,
 } from 'lucide-react-native';
 import { illustrations } from './illustrations';
-import { MOCK_FAILED_ATTEMPT_CALLS } from './mockUi';
-import { useApp, go, patch, updateStopStatus } from './store';
+import { apiFetch } from './apiClient';
+import { useApp, go, run } from './store';
 import { B, H, Panel, Radio, Row, Sub, T, useTheme } from './ui';
 
-const REASONS = ['No answer', 'Wrong address', 'Refused', 'Shop closed'];
+const REASON_OPTIONS = [
+  { label: 'No answer', code: 'NO_ANSWER' },
+  { label: 'Wrong address', code: 'WRONG_ADDRESS' },
+  { label: 'Refused', code: 'REFUSED' },
+  { label: 'Shop closed', code: 'SHOP_CLOSED' },
+] as const;
+
+const CAPTURED_HOUSE_STUB_B64 =
+  'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=';
 
 export function RiderFailedAttempt() {
   const c = useTheme();
-  const { batchStops, stopIndex } = useApp();
+  const { batchStops, stopIndex, busy } = useApp();
   const stop = batchStops[stopIndex] || batchStops[0];
-  const [reason, setReason] = useState(REASONS[0]);
+  const [reasonLabel, setReasonLabel] = useState<string>(REASON_OPTIONS[0].label);
   const [housePhoto, setHousePhoto] = useState(false);
-  const [errorText, setErrorText] = useState('');
+  const [calls, setCalls] = useState<Array<{ at: string; channel: string; note: string }>>([]);
 
   if (!stop) return null;
 
+  function logCallAttempt() {
+    setCalls((prev) => [
+      ...prev,
+      {
+        at: new Date().toISOString(),
+        channel: 'CALL',
+        note: `Attempt #${prev.length + 1} to ${stop.phone}`,
+      },
+    ]);
+  }
+
   function handleSubmit() {
-    if (!housePhoto) {
-      setErrorText(
-        'Upload a house or door photo to complete the verified proof bundle.',
-      );
-      return;
-    }
-    setErrorText('');
-    updateStopStatus(stopIndex, 'failed', 'Returned');
-    patch({
-      message: `Failed attempt recorded (${reason}). Return parcel kept for end-of-day handover.`,
-    });
-    go('Batch route', true);
+    const matched =
+      REASON_OPTIONS.find((r) => r.label === reasonLabel) || REASON_OPTIONS[0];
+    void run(async () => {
+      await apiFetch(`/rider/stops/${stop.id}/failed`, {
+        method: 'POST',
+        body: {
+          reason: matched.code,
+          callLog: calls,
+          ...(housePhoto ? { photoBase64: CAPTURED_HOUSE_STUB_B64 } : {}),
+          lat: stop.lat,
+          lng: stop.lng,
+        },
+      });
+      go('Batch route', true);
+    }, `Failed attempt recorded (${reasonLabel}).`);
   }
 
   return (
@@ -76,9 +97,9 @@ export function RiderFailedAttempt() {
       <Panel variant="white">
         <Radio
           title="Select reason"
-          options={REASONS}
-          value={reason}
-          on={setReason}
+          options={REASON_OPTIONS.map((r) => r.label)}
+          value={reasonLabel}
+          on={setReasonLabel}
         />
       </Panel>
 
@@ -86,47 +107,52 @@ export function RiderFailedAttempt() {
       <Panel variant="white">
         <Row nowrap>
           <H>Call & message log</H>
-          <Sub size={12}>3 attempts logged</Sub>
+          <Sub size={12}>{calls.length} logged</Sub>
         </Row>
-        <View style={{ gap: 0 }}>
-          {MOCK_FAILED_ATTEMPT_CALLS.map((log, idx) => (
+        {calls.map((log, idx) => (
+          <View
+            key={log.at + idx}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 12,
+              paddingVertical: 10,
+              borderTopWidth: idx === 0 ? 0 : 1,
+              borderColor: c.border,
+            }}
+          >
             <View
-              key={log.id}
               style={{
-                flexDirection: 'row',
+                width: 36,
+                height: 36,
+                borderRadius: 10,
+                backgroundColor: c.primarySoft,
                 alignItems: 'center',
-                gap: 12,
-                paddingVertical: 10,
-                borderTopWidth: idx === 0 ? 0 : 1,
-                borderColor: c.border,
+                justifyContent: 'center',
               }}
             >
-              <View
-                style={{
-                  width: 36,
-                  height: 36,
-                  borderRadius: 10,
-                  backgroundColor: c.primarySoft,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                {log.channel === 'WhatsApp' ? (
-                  <MessageCircle size={16} color={c.primaryPressed} />
-                ) : (
-                  <Phone size={16} color={c.primaryPressed} />
-                )}
-              </View>
-              <View style={{ flex: 1 }}>
-                <T size={14} semibold>
-                  {log.channel}
-                </T>
-                <Sub size={12}>{log.duration}</Sub>
-              </View>
-              <Sub size={12}>{log.time}</Sub>
+              <Phone size={16} color={c.primaryPressed} />
             </View>
-          ))}
-        </View>
+            <View style={{ flex: 1 }}>
+              <T size={14} semibold>
+                {log.channel}
+              </T>
+              <Sub size={12}>{log.note}</Sub>
+            </View>
+            <Sub size={12}>
+              {new Date(log.at).toLocaleTimeString('en-PK', {
+                hour: 'numeric',
+                minute: '2-digit',
+              })}
+            </Sub>
+          </View>
+        ))}
+        <B
+          kind="outline"
+          title="Log customer call attempt"
+          icon={<Phone size={16} color={c.primaryPressed} />}
+          on={logCallAttempt}
+        />
       </Panel>
 
       {/* House photo upload */}
@@ -171,7 +197,9 @@ export function RiderFailedAttempt() {
                   House photo uploaded
                 </T>
               </View>
-              <Sub size={12}>door-proof-stop-{stop.index}.jpg • GPS verified</Sub>
+              <Sub size={12}>
+                door-proof-stop-{stop.index}.jpg • GPS verified
+              </Sub>
             </View>
             <Pressable
               accessibilityRole="button"
@@ -187,20 +215,12 @@ export function RiderFailedAttempt() {
             kind="outline"
             title="Upload house / door photo"
             icon={<Camera size={18} color={c.primaryPressed} />}
-            on={() => {
-              setHousePhoto(true);
-              if (errorText) setErrorText('');
-            }}
+            on={() => setHousePhoto(true)}
           />
-        )}
-        {!!errorText && (
-          <T size={12} color={c.danger}>
-            {errorText}
-          </T>
         )}
       </Panel>
 
-      <B title="Submit failed attempt" on={handleSubmit} />
+      <B title="Submit failed attempt" busy={busy} on={handleSubmit} />
     </View>
   );
 }

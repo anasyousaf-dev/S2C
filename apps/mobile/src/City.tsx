@@ -3,7 +3,7 @@ import { View } from 'react-native';
 import Svg, { Path, Rect, Circle, G, Text as SvgText } from 'react-native-svg';
 import { dark, city } from './theme';
 import { useTheme } from './ui';
-import type { MockStop } from './mockUi';
+import type { MapStop } from './apiClient';
 
 type Scene = 'pickup' | 'rider' | 'search' | 'route' | 'batch';
 
@@ -16,7 +16,7 @@ const MapArt = memo(function MapArt({
   scene: Scene;
   progress: number;
   night: boolean;
-  stops?: MockStop[];
+  stops?: MapStop[];
 }) {
   const a = night ? city.night : city.day;
   const c = useTheme();
@@ -242,7 +242,7 @@ export function MapPanel({
   scene?: Scene;
   progress?: number;
   compact?: boolean;
-  stops?: MockStop[];
+  stops?: MapStop[];
 }) {
   const c = useTheme();
   return (
