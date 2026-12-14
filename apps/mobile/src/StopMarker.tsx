@@ -1,12 +1,13 @@
 import Svg, { Circle, Path } from 'react-native-svg';
 import { useTheme } from './ui';
+
 export function StopMarker({ index }: { index: number }) {
   const c = useTheme();
   return (
     <Svg width={36} height={40} viewBox="0 0 36 40">
       <Path
         d="M18 38 7 27a16 16 0 1 1 22 0Z"
-        fill={index === 0 ? c.navy : index === 1 ? '#006B59' : '#1D4ED8'}
+        fill={index === 0 ? c.blackCard : c.primary}
         stroke={c.white}
         strokeWidth={2}
       />

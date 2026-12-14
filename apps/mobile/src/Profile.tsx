@@ -1,6 +1,24 @@
+import React, { useState } from 'react';
+import { Pressable, View } from 'react-native';
+import { Image } from 'expo-image';
+import {
+  MapPin,
+  UserRoundPen,
+  Landmark,
+  Bell,
+  FileText,
+  ShieldCheck,
+  LogOut,
+  IdCard,
+  Bike,
+  CreditCard,
+  Upload,
+  CheckCircle2,
+} from 'lucide-react-native';
 import { ActionLine } from './TripTools';
-import PinPicker from './PinPicker';
-import React from 'react';
+import { illustrations } from './illustrations';
+import { apiFetch, getStoredToken } from './apiClient';
+import { pickImageFile, type PickedImage } from './imagePicker';
 import {
   B,
   H,
@@ -8,48 +26,33 @@ import {
   Sub,
   Panel,
   Form,
+  Input,
   Select,
-  Toggle,
-  Badge,
+  StatusPill,
   Row,
+  EmptyState,
   useTheme,
 } from './ui';
-import { Confirm } from './Operations';
 import {
-  api,
   go,
+  back,
   field,
   useApp,
   run,
   reset,
   patch,
   saveToken,
-  mock,
-  openJob,
-  required,
+  setThemeMode,
 } from './store';
-import {
-  MapPin,
-  UserRoundPen,
-  Landmark,
-  Bell,
-  Headset,
-  FileText,
-  ShieldCheck,
-  BellRing,
-  Inbox,
-  LogOut,
-} from 'lucide-react-native';
-import { Platform, View } from 'react-native';
+
 const actions = {
-  'Saved pickups': MapPin,
   'Edit profile': UserRoundPen,
   'Bank details': Landmark,
   Notifications: Bell,
-  Support: Headset,
   'Terms and conditions': FileText,
   'Privacy policy': ShieldCheck,
 };
+
 function Setting({
   title,
   on,
@@ -71,348 +74,636 @@ function Setting({
     />
   );
 }
-export function Profile() {
-  const c = useTheme();
 
-  const { data, page, f, id } = useApp(),
-    { me, notices, issues } = data!,
-    rider = me.role === 'Rider';
-  if (page === 'Notifications')
-    return (
-      <>
-        <Row>
-          <H>{notices.filter((n) => !n.read).length} unread</H>
-          <B
-            kind="link"
-            disabled={!notices.some((n) => !n.read)}
-            title="Mark all read"
-            on={() => run(() => api.call('notification/read', {}))}
-          />
-        </Row>
-        {!notices.length && (
-          <View style={{ alignItems: 'center', padding: 24, gap: 12 }}>
-            <Inbox size={42} color={c.accent} />
-            <T bold>No notifications yet.</T>
-            <Sub>Delivery updates will appear here.</Sub>
-          </View>
-        )}
-        {notices.map((n) => (
-          <Panel key={n.id}>
-            <Row>
-              <BellRing size={20} color={n.read ? c.muted : c.accent} />
-              <Badge value={n.read ? 'Read' : 'Unread'} />
-            </Row>
-            <T>{n.message}</T>
-            {n.job && (
-              <B kind="link" title="View delivery" on={() => openJob(n.job!)} />
-            )}
-          </Panel>
-        ))}
-      </>
-    );
-  if (page === 'Support')
-    return (
-      <>
-        <View style={{ gap: 8 }}>
-          <Headset color={c.accent} size={32} />
-          <T bold size={28}>
-            How can we help?
-          </T>
-          {id ? (
-            <T color={c.accent} bold>
-              Delivery · {id}
-            </T>
-          ) : null}
-          <Sub>
-            For immediate danger, contact local emergency services directly.
-            This form is for follow-up.
-          </Sub>
-        </View>
-        <Select
-          label="Issue"
-          value={f.Type}
-          values={[
-            'Lost parcel',
-            'Damaged parcel',
-            'Seller',
-            'Rider',
-            'Customer',
-            'Other',
-          ]}
-          on={(v) => field('Type', v)}
+function UploadDocumentsScreen() {
+  const c = useTheme();
+  const { user, busy } = useApp();
+  const rp = user?.riderProfile;
+
+  const [cnic, setCnic] = useState(rp?.cnic || '');
+  const [licenceNumber, setLicenceNumber] = useState(
+    rp?.licenceNumber || rp?.licenceInfo || '',
+  );
+  const [vehicleNumber, setVehicleNumber] = useState(rp?.vehicleNumber || '');
+  const [cnicFront, setCnicFront] = useState<PickedImage | null>(null);
+  const [cnicBack, setCnicBack] = useState<PickedImage | null>(null);
+  const [licencePhoto, setLicencePhoto] = useState<PickedImage | null>(null);
+  const [vehiclePhoto, setVehiclePhoto] = useState<PickedImage | null>(null);
+  const [pickErr, setPickErr] = useState('');
+
+  async function pick(setter: (img: PickedImage | null) => void) {
+    setPickErr('');
+    try {
+      const picked = await pickImageFile();
+      if (picked) setter(picked);
+    } catch (err) {
+      setPickErr(err instanceof Error ? err.message : 'Could not select image.');
+    }
+  }
+
+  const slots = [
+    {
+      key: 'cnicFront',
+      label: 'CNIC front photo',
+      hasExisting: Boolean(rp?.hasCnicFront),
+      picked: cnicFront,
+      onPick: () => void pick(setCnicFront),
+    },
+    {
+      key: 'cnicBack',
+      label: 'CNIC back photo',
+      hasExisting: Boolean(rp?.hasCnicBack),
+      picked: cnicBack,
+      onPick: () => void pick(setCnicBack),
+    },
+    {
+      key: 'licencePhoto',
+      label: 'Driving licence photo',
+      hasExisting: Boolean(rp?.hasLicencePhoto),
+      picked: licencePhoto,
+      onPick: () => void pick(setLicencePhoto),
+    },
+    {
+      key: 'vehiclePhoto',
+      label: 'Vehicle photo (optional)',
+      hasExisting: Boolean(rp?.hasVehiclePhoto),
+      picked: vehiclePhoto,
+      onPick: () => void pick(setVehiclePhoto),
+    },
+  ];
+
+  return (
+    <View style={{ gap: 16 }}>
+      <Panel variant="tint">
+        <T size={15} semibold>
+          Submit or re-upload rider documents
+        </T>
+        <Sub size={12}>
+          Uploaded photos are stored securely and reviewed only by S2C
+          operations admins. Re-uploading a rejected document resets its status
+          to Pending.
+        </Sub>
+      </Panel>
+
+      <Panel variant="white">
+        <Input
+          label="CNIC number (13 digits)"
+          placeholder="35202-1234567-1"
+          value={cnic}
+          on={setCnic}
         />
-        <Form labels={['Details']} f={f} set={field} />
+        <Input
+          label="Driving licence number"
+          placeholder="LHR-DL-123456"
+          value={licenceNumber}
+          on={setLicenceNumber}
+        />
+        <Input
+          label="Vehicle plate number"
+          placeholder="LED-4821"
+          value={vehicleNumber}
+          on={setVehicleNumber}
+        />
+
+        {slots.map((slot) => (
+          <Pressable
+            key={slot.key}
+            accessibilityRole="button"
+            onPress={slot.onPick}
+            style={({ pressed }) => ({
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 12,
+              padding: 12,
+              borderRadius: 12,
+              borderWidth: 1,
+              borderStyle: slot.picked ? 'solid' : 'dashed',
+              borderColor: slot.picked ? c.primary : c.inputBorder,
+              backgroundColor: slot.picked
+                ? c.primaryTintBg
+                : pressed
+                  ? c.primarySoft
+                  : c.inputFill,
+            })}
+          >
+            {slot.picked ? (
+              <Image
+                source={{ uri: slot.picked.base64 }}
+                contentFit="cover"
+                style={{ width: 44, height: 36, borderRadius: 8 }}
+              />
+            ) : (
+              <View
+                style={{
+                  width: 36,
+                  height: 36,
+                  borderRadius: 10,
+                  backgroundColor: c.primarySoft,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <Upload size={16} color={c.primaryPressed} />
+              </View>
+            )}
+            <View style={{ flex: 1 }}>
+              <T size={13} semibold>
+                {slot.label}
+              </T>
+              <Sub size={11}>
+                {slot.picked
+                  ? `${slot.picked.name} (${Math.round(slot.picked.sizeBytes / 1024)} KB)`
+                  : slot.hasExisting
+                    ? 'Uploaded • Tap to replace'
+                    : 'Tap to upload JPG, PNG or WebP'}
+              </Sub>
+            </View>
+            {(slot.picked || slot.hasExisting) && (
+              <CheckCircle2 size={18} color={c.success} />
+            )}
+          </Pressable>
+        ))}
+
+        {!!pickErr && (
+          <T size={12} color={c.danger}>
+            {pickErr}
+          </T>
+        )}
+
         <B
-          title="Submit report"
+          busy={busy}
+          title="Submit documents for review"
           on={() =>
-            run(async () => {
-              required(f, ['Type', 'Details']);
-              await api.call('support/report', {
-                Type: f.Type,
-                Details: f.Details,
-                id,
+            void run(async () => {
+              await apiFetch('/rider/documents', {
+                method: 'POST',
+                body: {
+                  cnic: cnic.trim() || undefined,
+                  licenceNumber: licenceNumber.trim() || undefined,
+                  vehicleNumber: vehicleNumber.trim() || undefined,
+                  cnicFrontBase64: cnicFront?.base64,
+                  cnicBackBase64: cnicBack?.base64,
+                  licencePhotoBase64: licencePhoto?.base64,
+                  vehiclePhotoBase64: vehiclePhoto?.base64,
+                },
               });
-              field('Details', '');
-            }, 'Report received')
+              back();
+            }, 'Documents submitted for admin review.')
           }
         />
-        {issues.length > 0 && <H>Your reports</H>}
-        {issues.map((x) => (
-          <Panel key={x.id}>
-            <T>
-              {x.fields.Type} · {x.status}
-            </T>
-            <Sub>{x.fields.Details}</Sub>
-          </Panel>
-        ))}
-      </>
-    );
-  if (page === 'Edit profile')
+      </Panel>
+    </View>
+  );
+}
+
+export function Profile() {
+  const c = useTheme();
+  const { user, notifications, zones, page, f, themeMode, busy } = useApp();
+  if (!user) return null;
+  const rider = user.role === 'RIDER';
+
+  if (page === 'Upload documents' && rider) {
+    return <UploadDocumentsScreen />;
+  }
+
+  if (page === 'Notifications') {
+    const unreadCount = notifications.filter((n) => !n.readAt).length;
+
     return (
-      <>
+      <View style={{ gap: 16 }}>
+        <Row nowrap>
+          <H>{unreadCount} unread</H>
+          <B
+            kind="link"
+            disabled={!unreadCount || busy}
+            title="Mark all read"
+            on={() =>
+              void run(async () => {
+                await apiFetch('/notifications/read', {
+                  method: 'POST',
+                  body: {},
+                });
+              })
+            }
+          />
+        </Row>
+        {!notifications.length ? (
+          <EmptyState
+            illustration={illustrations.emptyNotifications}
+            icon={Bell}
+            title="You’re all caught up"
+            description="Order status, batch assignments and COD payout alerts appear here."
+          />
+        ) : (
+          <Panel variant="white" padding={0}>
+            {notifications.map((n, idx) => (
+              <Pressable
+                key={n.id}
+                accessibilityRole="button"
+                onPress={() => {
+                  if (!n.readAt) {
+                    void run(async () => {
+                      await apiFetch('/notifications/read', {
+                        method: 'POST',
+                        body: { id: n.id },
+                      });
+                    });
+                  }
+                }}
+                style={({ pressed }) => ({
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 12,
+                  padding: 16,
+                  backgroundColor: pressed ? c.primaryTintBg : c.card,
+                  borderTopWidth: idx === 0 ? 0 : 1,
+                  borderColor: c.border,
+                })}
+              >
+                <View
+                  style={{
+                    width: 40,
+                    height: 40,
+                    borderRadius: 12,
+                    backgroundColor: c.primarySoft,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  <Bell size={18} color={c.primaryPressed} />
+                </View>
+                <View style={{ flex: 1, gap: 2 }}>
+                  <T size={14} semibold={!n.readAt}>
+                    {n.title}
+                  </T>
+                  <Sub size={12}>
+                    {n.body} •{' '}
+                    {new Date(n.createdAt).toLocaleTimeString('en-PK', {
+                      hour: 'numeric',
+                      minute: '2-digit',
+                    })}
+                  </Sub>
+                </View>
+                {!n.readAt && (
+                  <View
+                    accessibilityLabel="Unread"
+                    style={{
+                      width: 9,
+                      height: 9,
+                      borderRadius: 999,
+                      backgroundColor: c.primary,
+                    }}
+                  />
+                )}
+              </Pressable>
+            ))}
+          </Panel>
+        )}
+      </View>
+    );
+  }
+
+  if (page === 'Edit profile') {
+    return (
+      <Panel variant="white">
         <Form
           f={f}
           set={field}
           labels={[
             'Name',
-            'Email',
             ...(rider
-              ? ['Motorcycle', 'Vehicle registration']
-              : ['Business', 'Pickup address', 'Pickup pin']),
+              ? ['Motorcycle', 'Vehicle registration', 'CNIC', 'Licence']
+              : ['Business', 'Pickup address']),
           ]}
         />
         <B
+          busy={busy}
           title="Save changes"
-          on={() => run(() => api.call('account/profile', f), 'Changes saved')}
-        />
-      </>
-    );
-  if (page === 'Saved pickups' && !rider)
-    return (
-      <>
-        <Panel>
-          <Row>
-            <MapPin color={c.accent} />
-            <Badge value="Primary" />
-          </Row>
-          <T>{me.profile['Pickup address']}</T>
-          <Sub>Change your primary pickup in Edit profile.</Sub>
-        </Panel>
-        {me.pickups?.map((x) => (
-          <Panel key={x.label}>
-            <H>{x.label}</H>
-            <T>{x.address}</T>
-            <Sub>{x.pin}</Sub>
-            <B
-              title={'Edit ' + x.label}
-              kind="outline"
-              on={() =>
-                patch({ f: { Label: x.label, Address: x.address, Pin: x.pin } })
-              }
-            />
-            <Confirm
-              title={'Remove ' + x.label}
-              on={() =>
-                run(async () => {
-                  await api.call('account/pickup', {
-                    action: 'Remove',
-                    label: x.label,
-                  });
-                  patch({ f: {} });
-                }, 'Location removed')
-              }
-            />
-          </Panel>
-        ))}
-        <H>Save a location</H>
-        <Sub>
-          Use an existing label to update its address. Enter latitude,longitude
-          for the pin.
-        </Sub>
-        <Form labels={['Label', 'Address', 'Pin']} f={f} set={field} />
-        <PinPicker value={f.Pin} on={(v) => field('Pin', v)} />
-        <B
-          title="Save pickup"
           on={() =>
-            run(async () => {
-              required(f, ['Label', 'Address', 'Pin']);
-              await api.call('account/pickup', {
-                action: 'Save',
-                label: f.Label,
-                address: f.Address,
-                pin: f.Pin,
+            void run(async () => {
+              await apiFetch('/auth/profile', {
+                method: 'PATCH',
+                body: {
+                  name: f.Name || undefined,
+                  ...(rider
+                    ? {
+                        vehicleType: f.Motorcycle || undefined,
+                        vehicleNumber: f['Vehicle registration'] || undefined,
+                        cnic: f.CNIC || undefined,
+                        licenceNumber: f.Licence || undefined,
+                      }
+                    : {
+                        businessName: f.Business || undefined,
+                        pickupAddress: f['Pickup address'] || undefined,
+                      }),
+                },
               });
-              patch({ f: {} });
-            }, 'Location saved')
+            }, 'Changes saved.')
           }
         />
-      </>
+      </Panel>
     );
-  if (page === 'Bank details')
+  }
+
+  if (page === 'Bank details') {
+    const savedAcct = rider
+      ? user.riderProfile?.payoutAccountNumber || ''
+      : user.sellerProfile?.payoutAccountNumber || '';
     return (
-      <>
-        <Panel hero>
-          <Landmark color={c.mint} size={32} />
-          <T color={c.white} bold size={21}>
-            Payout account
+      <View style={{ gap: 16 }}>
+        <Panel variant="primary" pattern padding={20}>
+          <Landmark color={c.onPrimary} size={26} />
+          <T color={c.onPrimary} semibold size={16}>
+            Payout account (JazzCash / Easypaisa / Bank)
           </T>
-          <T color={c.mint} size={18}>
-            {me.profile.Bank
-              ? '•••• ' + me.profile.Bank.slice(-4)
-              : 'No account saved'}
+          <T color={c.primarySoft} size={15}>
+            {savedAcct
+              ? '•••• ' + savedAcct.slice(-4)
+              : 'No payout account saved yet'}
           </T>
         </Panel>
-        <Sub>
-          {mock ? 'Use sample digits only.' : 'Enter your payout account.'}
-        </Sub>
-        <Form f={f} set={field} labels={['Bank']} />
-        <B
-          title="Save account"
-          on={() =>
-            run(async () => {
-              if (!f.Bank || f.Bank.length < 4)
-                throw Error('Enter an account number.');
-              await api.call('payment/method', { Bank: f.Bank });
-              patch({ f: {} });
-            }, 'Account saved')
-          }
-        />
-      </>
+        <Panel variant="white">
+          <Form f={f} set={field} labels={['Bank']} />
+          <B
+            busy={busy}
+            title="Save account"
+            on={() =>
+              void run(async () => {
+                if (!f.Bank || f.Bank.length < 4)
+                  throw Error('Enter an account number.');
+                await apiFetch('/auth/profile', {
+                  method: 'PATCH',
+                  body: {
+                    payoutMethod: 'JazzCash / Bank',
+                    payoutAccountTitle: user.name,
+                    payoutAccountNumber: f.Bank.trim(),
+                  },
+                });
+                patch({ f: {} });
+              }, 'Payout account saved.')
+            }
+          />
+        </Panel>
+      </View>
     );
-  const leave = (remove = false) =>
-    run(async () => {
-      await api.call(remove ? 'auth/delete' : 'auth/logout', undefined);
+  }
+
+  const leave = () =>
+    void run(async () => {
+      const refreshToken = await getStoredToken('refresh');
+      await apiFetch('/auth/logout', {
+        method: 'POST',
+        skipAuth: true,
+        body: { refreshToken },
+      }).catch(() => undefined);
       await saveToken();
       reset();
     });
-  return (
-    <>
-      <View style={{ gap: 8, alignItems: 'center', paddingVertical: 12 }}>
-        <View
-          style={{
-            minWidth: 76,
-            minHeight: 76,
-            padding: 14,
-            borderRadius: 48,
-            backgroundColor: c.navy,
-            alignItems: 'center',
-            justifyContent: 'center',
-          }}
-        >
-          <T bold color={c.mint} size={26}>
-            {me.name
-              .split(' ')
-              .filter(Boolean)
-              .slice(0, 2)
-              .map((n) => n[0])
-              .join('')}
-          </T>
-        </View>
-        <T size={26} bold>
-          {me.business || me.name}
-        </T>
-        <Sub>
-          {me.role} · {me.phone}
-        </Sub>
-        <View
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            flexWrap: 'wrap',
-            justifyContent: 'center',
-            gap: 8,
-          }}
-        >
-          <Badge value={me.status} />
-          {rider && <Sub>Rating {me.profile.Rating || 'New'}</Sub>}
-        </View>
-        {rider ? (
-          <>
-            <Sub>{me.profile.Motorcycle || me.profile.vehicle}</Sub>
-            <Sub>{me.profile.Documents || 'Document status unavailable'}</Sub>
-          </>
-        ) : (
-          <>
-            <Sub>{me.name}</Sub>
-            <Sub>{me.profile['Pickup address']}</Sub>
-          </>
-        )}
-      </View>
-      <H>Account</H>
-      <Panel>
-        <Setting
-          title="Edit profile"
-          on={() => {
-            patch({
-              f: {
-                Email: me.profile.Email || '',
-                Motorcycle: me.profile.Motorcycle || '',
-                'Vehicle registration':
-                  me.profile['Vehicle registration'] || '',
-                'Pickup address': me.profile['Pickup address'] || '',
-                'Pickup pin': me.profile['Pickup pin'] || '',
-                Name: me.name,
-                Business: me.business,
-              },
-            });
-            go('Edit profile');
-          }}
-        />
-        {!rider && <Setting title="Saved pickups" />}
-        <Setting title="Bank details" />
-      </Panel>
-      <H>Preferences</H>
-      <Panel>
-        <Select
-          label="Appearance"
-          values={['System', 'Light', 'Dark']}
-          value={me.profile.Theme || 'System'}
-          on={(Theme) => run(() => api.call('account/profile', { Theme }))}
-        />
 
-        <Toggle
-          title="Push notifications"
-          value={me.profile.Push === 'Yes'}
-          on={(v) =>
-            run(async () => {
-              if (v && !mock) {
-                if (Platform.OS === 'web')
-                  throw Error('Use the native app for notifications.');
-                const notifications = await import('expo-notifications');
-                if (Platform.OS === 'android')
-                  await notifications.setNotificationChannelAsync('dispatch', {
-                    name: 'Delivery requests',
-                    importance: notifications.AndroidImportance.HIGH,
-                    sound: 'default',
-                    enableVibrate: true,
+  const displayName = user.sellerProfile?.businessName || user.name;
+  const approved = rider
+    ? Boolean(user.riderProfile?.approved)
+    : Boolean(user.sellerProfile?.approved);
+  const currentZoneName = rider
+    ? user.riderProfile?.zone?.name || ''
+    : user.sellerProfile?.zone?.name || '';
+  const initials = displayName
+    .split(' ')
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((n) => n[0])
+    .join('')
+    .toUpperCase();
+
+  const docs = [
+    {
+      id: 'cnic',
+      label: 'CNIC',
+      detail:
+        user.riderProfile?.cnicRejectionReason ||
+        user.riderProfile?.cnic ||
+        'Upload front & back photos',
+      status: user.riderProfile?.cnicStatus || 'PENDING',
+      Icon: IdCard,
+    },
+    {
+      id: 'licence',
+      label: 'Driving licence',
+      detail:
+        user.riderProfile?.licenceRejectionReason ||
+        user.riderProfile?.licenceNumber ||
+        user.riderProfile?.licenceInfo ||
+        'Upload licence photo',
+      status: user.riderProfile?.licenceStatus || 'PENDING',
+      Icon: CreditCard,
+    },
+    {
+      id: 'vehicle',
+      label: 'Vehicle registration',
+      detail:
+        user.riderProfile?.vehicleRejectionReason ||
+        [
+          user.riderProfile?.vehicleType,
+          user.riderProfile?.vehicleNumber,
+        ]
+          .filter(Boolean)
+          .join(' • '),
+      status: user.riderProfile?.vehicleStatus || 'PENDING',
+      Icon: Bike,
+    },
+  ];
+
+  return (
+    <View style={{ gap: 20 }}>
+      {/* Store / Rider header card */}
+      <Panel variant="tint">
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+          <View
+            style={{
+              width: 56,
+              height: 56,
+              borderRadius: 999,
+              backgroundColor: c.primarySoft,
+              borderWidth: 1.5,
+              borderColor: c.primary,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <T bold color={c.primaryPressed} size={20}>
+              {initials}
+            </T>
+          </View>
+          <View style={{ flex: 1, gap: 3 }}>
+            <T size={18} bold color={c.text}>
+              {displayName}
+            </T>
+            <Sub size={13}>
+              {rider ? 'Rider' : 'Seller'} • {user.phone}
+            </Sub>
+            <View style={{ marginTop: 2 }}>
+              <StatusPill value={approved ? 'Approved' : 'Pending approval'} />
+            </View>
+          </View>
+        </View>
+      </Panel>
+
+      {/* Lahore Zone selector card for BOTH Rider and Seller */}
+      <Panel variant="white">
+        <Row nowrap>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <MapPin size={16} color={c.primaryPressed} />
+            <T size={15} semibold>
+              {rider ? 'Delivery zone' : 'Pickup zone & address'}
+            </T>
+          </View>
+          <StatusPill value={currentZoneName || 'Unassigned'} />
+        </Row>
+        {!rider && (
+          <Sub size={13}>
+            {user.sellerProfile?.pickupAddress || 'Add pickup address'}
+          </Sub>
+        )}
+        {zones.length > 0 && (
+          <Select
+            label={rider ? 'Change Lahore zone' : 'Change pickup zone'}
+            values={zones.map((z) => z.name)}
+            value={currentZoneName || zones[0].name}
+            on={(zoneName) => {
+              const target = zones.find((z) => z.name === zoneName);
+              if (!target || target.name === currentZoneName) return;
+              void run(
+                async () => {
+                  await apiFetch('/auth/profile', {
+                    method: 'PATCH',
+                    body: { zoneId: target.id },
                   });
-                if (!(await notifications.requestPermissionsAsync()).granted)
-                  throw Error('Notifications disabled in device settings.');
-                const token = await notifications.getDevicePushTokenAsync();
-                await api.call('notification/device', {
-                  platform: Platform.OS,
-                  token: String(token.data),
-                });
-              }
-              await api.call('account/profile', { Push: v ? 'Yes' : 'No' });
-            })
-          }
+                },
+                rider
+                  ? `Zone updated to ${target.name}. Applies to your next batch.`
+                  : `Pickup zone updated to ${target.name}.`,
+              );
+            }}
+          />
+        )}
+        {rider && (
+          <Sub size={12}>
+            Your new zone applies to upcoming batch offers (active batches stay
+            in their original zone).
+          </Sub>
+        )}
+      </Panel>
+
+      {/* Rider Verification Documents with Upload / Re-upload */}
+      {rider && (
+        <View style={{ gap: 10 }}>
+          <Row nowrap>
+            <H>Verification documents</H>
+            <B
+              kind="link"
+              title="Upload / Re-upload"
+              on={() => go('Upload documents')}
+            />
+          </Row>
+          <Panel variant="white" padding={0}>
+            {docs.map(({ id, label, detail, status, Icon }, idx) => (
+              <View
+                key={id}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 12,
+                  padding: 14,
+                  borderTopWidth: idx === 0 ? 0 : 1,
+                  borderColor: c.border,
+                }}
+              >
+                <View
+                  style={{
+                    width: 38,
+                    height: 38,
+                    borderRadius: 10,
+                    backgroundColor: c.primarySoft,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  <Icon size={18} color={c.primaryPressed} />
+                </View>
+                <View style={{ flex: 1, gap: 2 }}>
+                  <T size={15} semibold>
+                    {label}
+                  </T>
+                  <Sub size={12}>{detail}</Sub>
+                </View>
+                <StatusPill value={status} />
+              </View>
+            ))}
+          </Panel>
+        </View>
+      )}
+
+      {/* Account section */}
+      <View style={{ gap: 10 }}>
+        <H>Account</H>
+        <Panel variant="white" padding={12}>
+          <Setting
+            title="Edit profile"
+            on={() => {
+              patch({
+                f: {
+                  Name: user.name,
+                  Business: user.sellerProfile?.businessName || '',
+                  'Pickup address': user.sellerProfile?.pickupAddress || '',
+                  Motorcycle: user.riderProfile?.vehicleType || '',
+                  'Vehicle registration': user.riderProfile?.vehicleNumber || '',
+                  CNIC: user.riderProfile?.cnic || '',
+                  Licence:
+                    user.riderProfile?.licenceNumber ||
+                    user.riderProfile?.licenceInfo ||
+                    '',
+                },
+              });
+              go('Edit profile');
+            }}
+          />
+          <Setting title="Bank details" />
+        </Panel>
+      </View>
+
+      {/* Preferences (Appearance Light/Dark selector lives ONLY here) */}
+      <View style={{ gap: 10 }}>
+        <H>Preferences</H>
+        <Panel variant="white" padding={12}>
+          <Select
+            label="Appearance"
+            values={['Light', 'Dark']}
+            value={themeMode}
+            on={(mode) => setThemeMode(mode === 'Dark' ? 'Dark' : 'Light')}
+          />
+          <Setting title="Notifications" />
+        </Panel>
+      </View>
+
+      {/* Help & Privacy */}
+      <View style={{ gap: 10 }}>
+        <H>Help & privacy</H>
+        <Panel variant="white" padding={12}>
+          <Setting title="Terms and conditions" />
+          <Setting title="Privacy policy" />
+        </Panel>
+      </View>
+
+      {/* Logout row in danger color */}
+      <Panel variant="white" padding={12}>
+        <ActionLine
+          icon={LogOut}
+          title="Log out"
+          detail="Sign out of this device"
+          danger
+          on={leave}
         />
-        <Setting title="Notifications" />
       </Panel>
-      <H>Help and privacy</H>
-      <Panel>
-        <Setting title="Support" />
-        <Setting title="Terms and conditions" />
-        <Setting title="Privacy policy" />
-      </Panel>
-      <B
-        kind="outline"
-        icon={<LogOut color={c.accent} size={20} />}
-        title="Log out"
-        on={() => leave()}
-      />
-      <Confirm title="Delete account" on={() => leave(true)} />
-    </>
+    </View>
   );
 }

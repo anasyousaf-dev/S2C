@@ -1,58 +1,91 @@
 import { create } from 'zustand';
-import { Platform } from 'react-native';
-import * as Secure from 'expo-secure-store';
-import Storage from '@react-native-async-storage/async-storage';
-import { Fields, Snapshot, services, errorText, Quote } from '@s2c/shared';
-export const mock = __DEV__ && process.env.EXPO_PUBLIC_USE_MOCK_API !== 'false';
-const native = Platform.OS !== 'web';
-const key = 's2c.session';
-export const token = () =>
-  native ? Secure.getItemAsync(key) : Promise.resolve(null);
-export const saveToken = async (t?: string) => {
-  if (native) {
-    if (t) await Secure.setItemAsync(key, t);
-    else await Secure.deleteItemAsync(key);
-  }
-};
-export const api = services({
-  mock,
-  url: process.env.EXPO_PUBLIC_API_URL,
-  socket: process.env.EXPO_PUBLIC_SOCKET_URL,
-  storage: {
-    read: () => Storage.getItem('s2c.preferences'),
-    write: (s) => Storage.setItem('s2c.preferences', s),
-  },
-  token,
-  expired: () => {
-    void saveToken();
-    reset('Session expired. Sign in again.');
-  },
-});
+import { Fields } from '@s2c/shared';
+import {
+  apiFetch,
+  connectSocket,
+  disconnectSocket,
+  getStoredToken,
+  projectStopsToMap,
+  saveSessionTokens,
+  setUnauthorizedHandler,
+  type ApiNotification,
+  type ApiRiderCurrentResponse,
+  type ApiRiderWallet,
+  type ApiSellerOrder,
+  type ApiSellerOrdersResponse,
+  type ApiSellerWallet,
+  type ApiUser,
+  type ApiZone,
+  type MapStop,
+} from './apiClient';
+
+export const mock = false;
+
+export const token = () => getStoredToken('access');
+export const saveToken = async (access?: string, refresh?: string) =>
+  saveSessionTokens(access, refresh);
+
+export function formatError(err: unknown): string {
+  if (err instanceof Error && err.message) return err.message;
+  return 'Something went wrong. Please try again.';
+}
+
 const initial = {
   page: 'Welcome',
   filter: 'All',
   query: '',
   history: [] as string[],
   f: {} as Fields,
-  data: undefined as Snapshot | undefined,
-  quote: undefined as Quote | undefined,
+  user: null as ApiUser | null,
+  zones: [] as ApiZone[],
+  sellerOrders: [] as ApiSellerOrder[],
+  sellerSummary: null as ApiSellerOrdersResponse['summary'] | null,
+  sellerActiveBatch: null as ApiSellerOrdersResponse['activeBatch'],
+  sellerWallet: null as ApiSellerWallet | null,
+  riderCurrent: null as ApiRiderCurrentResponse | null,
+  riderWallet: null as ApiRiderWallet | null,
+  notifications: [] as ApiNotification[],
+  batchStops: [] as MapStop[],
+  devOtp: '',
   id: '',
+  stopIndex: 0,
   error: '',
   message: '',
   busy: false,
+  loadingData: false,
   offline: false,
+  socketConnected: false,
+  apiTestMode: false,
   step: 0,
+  themeMode: 'Light' as 'Light' | 'Dark',
 };
+
 export const useApp = create(() => initial);
-export const patch = useApp.setState,
-  get = useApp.getState;
+export const patch = useApp.setState;
+export const get = useApp.getState;
+
+let generation = 0;
+
 export function reset(message = '') {
   generation++;
-  patch({ ...initial, message });
+  disconnectSocket();
+  patch({
+    ...initial,
+    zones: get().zones,
+    apiTestMode: get().apiTestMode,
+    themeMode: get().themeMode,
+    message,
+  });
 }
+
+setUnauthorizedHandler(() => {
+  reset('Session expired. Sign in again.');
+});
+
 export function field(k: string, v: string) {
   patch({ f: { ...get().f, [k]: v }, error: '' });
 }
+
 export function go(page: string, replace = false) {
   patch({
     page,
@@ -61,15 +94,16 @@ export function go(page: string, replace = false) {
     history: replace ? [] : [...get().history, get().page],
   });
 }
+
 export function back() {
   if (get().busy) return true;
-  const { history, page, step } = get();
+  const { history, page, step, user } = get();
   if (step > 0 && ['Register', 'New Delivery'].includes(page)) {
     patch({ step: step - 1, error: '' });
     return true;
   }
   if (!history.length) {
-    if (get().data && page !== 'Home') {
+    if (user && page !== 'Home') {
       go('Home', true);
       return true;
     }
@@ -83,57 +117,146 @@ export function back() {
   });
   return true;
 }
+
 export function openJob(id: string) {
   patch({ id, f: {}, step: 0 });
   go('Delivery');
 }
-let generation = 0;
+
+export function openStop(stopIndex: number) {
+  patch({ stopIndex, f: {}, error: '', message: '' });
+  go('Stop detail');
+}
+
+export async function loadZones() {
+  try {
+    const [zRes, hRes] = await Promise.all([
+      apiFetch<{ zones: ApiZone[] }>('/zones', { skipAuth: true }),
+      apiFetch<{ testMode?: boolean }>('/health', { skipAuth: true }).catch(
+        () => ({ testMode: false }),
+      ),
+    ]);
+    patch({ zones: zRes.zones, apiTestMode: Boolean(hRes.testMode) });
+  } catch {
+    // Keep any previously loaded zones
+  }
+}
+
 export async function refresh(signal?: AbortSignal) {
   const current = ++generation;
-  const data = await api.call('account/state', undefined, signal);
-  if (!['Seller', 'Rider'].includes(data.me.role)) {
-    await saveToken();
-    reset();
-    throw Error('Choose a seller or rider account.');
+  patch({ loadingData: true });
+  try {
+    const meRes = await apiFetch<{ user: ApiUser; testMode?: boolean }>(
+      '/auth/me',
+      { signal },
+    );
+    const user = meRes.user;
+    if (meRes.testMode !== undefined) {
+      patch({ apiTestMode: Boolean(meRes.testMode) });
+    }
+    if (!['SELLER', 'RIDER'].includes(user.role)) {
+      await saveSessionTokens();
+      reset('Use the S2C Admin Console for admin accounts.');
+      return;
+    }
+
+    const notifRes = await apiFetch<{ notifications: ApiNotification[] }>(
+      '/notifications',
+      { signal },
+    );
+
+    if (user.role === 'SELLER') {
+      const [ordersRes, walletRes] = await Promise.all([
+        apiFetch<ApiSellerOrdersResponse>('/orders?limit=50', { signal }),
+        apiFetch<ApiSellerWallet>('/seller/wallet', { signal }),
+      ]);
+      if (current === generation && !signal?.aborted) {
+        patch({
+          user,
+          sellerOrders: ordersRes.orders,
+          sellerSummary: ordersRes.summary,
+          sellerActiveBatch: ordersRes.activeBatch,
+          sellerWallet: walletRes,
+          notifications: notifRes.notifications,
+          offline: false,
+        });
+      }
+    } else {
+      const [riderRes, walletRes] = await Promise.all([
+        apiFetch<ApiRiderCurrentResponse>('/rider/batches/current', { signal }),
+        apiFetch<ApiRiderWallet>('/rider/wallet', { signal }),
+      ]);
+      if (current === generation && !signal?.aborted) {
+        const stops = projectStopsToMap(riderRes.activeBatch);
+        patch({
+          user,
+          riderCurrent: riderRes,
+          riderWallet: walletRes,
+          batchStops: stops,
+          notifications: notifRes.notifications,
+          offline: false,
+        });
+      }
+    }
+  } finally {
+    if (current === generation) {
+      patch({ loadingData: false });
+    }
   }
-  if (current === generation && !signal?.aborted)
-    patch({ data, offline: false });
 }
+
 export async function run(fn: () => Promise<void>, message = '') {
   if (get().busy) return;
-  const previous = get().data;
   patch({ busy: true, error: '', message: '' });
   try {
     await fn();
-    if (previous && get().data === previous) await refresh();
-    patch({ message });
+    if (get().user) {
+      await refresh();
+    }
+    if (message) patch({ message });
   } catch (e) {
-    patch({ error: errorText(e) });
-    if (get().data) await refresh().catch(() => patch({ offline: true }));
+    patch({ error: formatError(e) });
   } finally {
     patch({ busy: false });
   }
 }
-export const required = (f: Fields, labels: string[]) => {
-  const k = labels.find((k) => !f[k]?.trim());
+
+export function required(f: Fields, labels: string[]) {
+  const k = labels.find((label) => !f[label]?.trim());
   if (k) throw Error('Enter ' + k.toLowerCase() + '.');
-};
+}
+
 export function startBooking() {
-  const me = get().data!.me;
+  const sp = get().user?.sellerProfile;
   patch({
     f: {
-      'Pickup address': me.profile['Pickup address'] || '',
-      'Pickup pin': me.profile['Pickup pin'] || '',
-      'Contact person': me.name,
-      'Contact number': me.phone,
-      Category: 'Clothing',
+      'Pickup address': sp?.pickupAddress || '',
+      'Pickup pin': sp ? `${sp.pickupLat},${sp.pickupLng}` : '31.5101,74.344',
       Payment: 'COD',
-      Service: 'Instant',
-      'Payment method': mock ? 'Demo balance' : 'Per delivery',
-      ...(mock ? { 'Destination pin': '31.487,74.323' } : {}),
+      'Destination pin': sp ? `${sp.pickupLat},${sp.pickupLng}` : '31.5101,74.344',
     },
     step: 0,
-    quote: undefined,
   });
   go('New Delivery');
+}
+
+export function setThemeMode(next: 'Light' | 'Dark') {
+  patch({ themeMode: next });
+}
+
+export function toggleTheme() {
+  setThemeMode(get().themeMode === 'Dark' ? 'Light' : 'Dark');
+}
+
+export function subscribeLive(
+  onRefresh: (eventName?: string) => void,
+  onConnection: (online: boolean) => void,
+) {
+  return connectSocket(
+    (evt) => onRefresh(evt),
+    (connected) => {
+      patch({ socketConnected: connected });
+      onConnection(connected);
+    },
+  );
 }

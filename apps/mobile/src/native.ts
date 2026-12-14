@@ -1,8 +1,8 @@
 import { Platform, AppState } from 'react-native';
 import { useEffect } from 'react';
 import * as Location from 'expo-location';
-import { api, mock, patch, get, refresh, go, openJob } from './store';
-import { active, Snapshot } from '@s2c/shared';
+import { apiFetch, type ApiUser } from './apiClient';
+import { patch } from './store';
 
 export async function currentPin() {
   if (!(await Location.hasServicesEnabledAsync()))
@@ -14,27 +14,42 @@ export async function currentPin() {
   });
   return { latitude: coords.latitude, longitude: coords.longitude };
 }
-export async function availability(online: boolean) {
-  if (online && !mock) await api.call('rider/location', await currentPin());
-  await api.call('rider/availability', { online: String(online) });
+
+export async function setRiderOnline(online: boolean) {
+  let coords: { lat?: number; lng?: number } = {};
+  if (online && Platform.OS !== 'web') {
+    try {
+      const pin = await currentPin();
+      coords = { lat: pin.latitude, lng: pin.longitude };
+    } catch {
+      // Optional on simulator/web
+    }
+  }
+  await apiFetch('/rider/availability', {
+    method: 'PATCH',
+    body: { online, ...coords },
+  });
 }
-export function useOperationalLocation(data?: Snapshot) {
+
+export function useOperationalLocation(user?: ApiUser | null, hasActiveBatch = false) {
   const watch =
-    !mock &&
-    data?.me.role === 'Rider' &&
-    data.me.status === 'Approved' &&
-    (data.me.online || data.jobs.some(active));
+    Platform.OS !== 'web' &&
+    user?.role === 'RIDER' &&
+    Boolean(user.riderProfile?.approved) &&
+    (Boolean(user.riderProfile?.online) || hasActiveBatch);
+
   useEffect(() => {
     if (!watch) return;
-    let stopped = false,
-      subscription: Location.LocationSubscription | undefined,
-      posting = false;
+    let stopped = false;
+    let subscription: Location.LocationSubscription | undefined;
+    let posting = false;
     const onError = () => {
-      if (!stopped)
+      if (!stopped) {
         patch({
           error:
             'Location updates unavailable. Check GPS and network before continuing.',
         });
+      }
     };
     void Location.watchPositionAsync(
       {
@@ -46,9 +61,9 @@ export function useOperationalLocation(data?: Snapshot) {
         if (stopped || posting || AppState.currentState !== 'active') return;
         posting = true;
         try {
-          await api.call('rider/location', {
-            latitude: coords.latitude,
-            longitude: coords.longitude,
+          await apiFetch('/rider/location', {
+            method: 'POST',
+            body: { lat: coords.latitude, lng: coords.longitude },
           });
         } catch {
           onError();
@@ -69,46 +84,7 @@ export function useOperationalLocation(data?: Snapshot) {
     };
   }, [watch]);
 }
-export function useNotificationNavigation(signed: boolean) {
-  useEffect(() => {
-    if (!signed || mock || Platform.OS === 'web') return;
-    let stopped = false,
-      remove = () => {};
-    void import('expo-notifications')
-      .then((n) => {
-        if (stopped) return;
-        const seen = new Set<string>();
-        const handle = async (
-          r: import('expo-notifications').NotificationResponse,
-        ) => {
-          const request = r.notification.request;
-          if (seen.has(request.identifier)) return;
-          seen.add(request.identifier);
-          try {
-            await refresh();
-            if (stopped || !get().data) return;
-            const id = request.content.data?.jobId;
-            go('Home', true);
-            if (
-              typeof id === 'string' &&
-              get().data?.jobs.some((j) => j.id === id)
-            )
-              openJob(id);
-            n.clearLastNotificationResponse();
-          } catch {
-            if (!stopped)
-              patch({ error: 'Unable to refresh notification. Try again.' });
-          }
-        };
-        const sub = n.addNotificationResponseReceivedListener(handle);
-        const last = n.getLastNotificationResponse();
-        if (last) void handle(last);
-        remove = () => sub.remove();
-      })
-      .catch(() => patch({ error: 'Push notifications unavailable.' }));
-    return () => {
-      stopped = true;
-      remove();
-    };
-  }, [signed]);
+
+export function useNotificationNavigation(_signed: boolean) {
+  void _signed;
 }

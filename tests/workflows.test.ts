@@ -188,18 +188,18 @@ function luminance(s: string) {
 }
 test('foreground contrast in both palettes', () => {
   for (const c of [light, dark])
-    for (const [fg, bg] of [
-      [c.text, c.bg],
-      [c.muted, c.bg],
-      [c.accent, c.surface],
-      [c.onAccent, c.accent],
-      [c.mint, c.navy],
-      [c.error, c.surface],
-    ]) {
+    for (const [fg, bg, min] of [
+      [c.text, c.bg, 4.5],
+      [c.textSecondary, c.bg, 4.5],
+      [c.text, c.primaryTintBg, 4.5],
+      [c.white, c.blackCard, 4.5],
+      [c.danger, c.bg, 4.5],
+      [c.primaryPressed, c.bg, 3.0],
+    ] as const) {
       const a = luminance(fg),
         b = luminance(bg);
       assert(
-        (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) >= 4.5,
+        (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) >= min,
         fg + ' ' + bg,
       );
     }

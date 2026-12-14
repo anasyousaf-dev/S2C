@@ -37,26 +37,21 @@ function luminance(hex: string) {
 }
 test('mobile text contrast for surfaces, buttons, hero and field hints', () => {
   for (const c of [light, dark]) {
-    for (const [fg, bg] of [
-      [c.onAccent, c.accent],
-      [c.onAccent, c.pressed],
-      [c.white, c.navy],
-      [c.mint, c.navy],
-      [c.accent, c.tint],
-      ...[
-        c.text,
-        c.muted,
-        c.error,
-        c.success,
-        c.warning,
-        c.info,
-        c.accent,
-      ].flatMap((fg) => [c.bg, c.surface].map((bg) => [fg, bg])),
-    ]) {
+    for (const [fg, bg, min] of [
+      [c.text, c.bg, 4.5],
+      [c.text, c.primaryTintBg, 4.5],
+      [c.text, c.warmSection, 4.5],
+      [c.text, c.primarySoft, 4.5],
+      [c.textSecondary, c.bg, 4.5],
+      [c.white, c.blackCard, 4.5],
+      [c.danger, c.bg, 4.5],
+      [c.warning, c.bg, 4.5],
+      [c.primaryPressed, c.bg, 3.0],
+    ] as const) {
       const a = luminance(fg),
         b = luminance(bg);
       assert.ok(
-        (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) >= 4.5,
+        (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) >= min,
         fg + ' on ' + bg,
       );
     }

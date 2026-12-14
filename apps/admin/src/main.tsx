@@ -1,167 +1,138 @@
-import { useState, useEffect, lazy, Suspense } from 'react';
+import { useState, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Link, useLocation } from 'react-router-dom';
 import {
-  LayoutDashboard,
-  MapPin,
+  LayoutGrid,
   Package,
-  Store,
   Bike,
-  ShieldCheck,
-  Wallet,
-  Banknote,
-  Landmark,
-  Tags,
-  SlidersHorizontal,
-  MessagesSquare,
-  ChartColumn,
-  Bell,
+  Building2,
+  CreditCard,
+  AlertCircle,
   Settings,
-  History,
+  Plus,
   LogOut,
-  Menu,
-  X,
-  RefreshCw,
-  Radio,
-  ArrowRight,
   Eye,
   EyeOff,
+  ArrowRight,
+  X,
+  RefreshCw,
 } from 'lucide-react';
-import { Appearance, Brand, Boundary } from '@s2c/design-tokens/web';
-import { demo } from '@s2c/shared';
-import { api, state, patch, load, act } from './service';
+import { Brand, Boundary, LoadingSkeleton } from '@s2c/design-tokens/web';
+import {
+  state,
+  bootstrapAdmin,
+  loginAdmin,
+  logoutAdmin,
+  loadAllAdminData,
+  runAdminAction,
+  apiRequest,
+} from './service';
+import { Dashboard } from './Dashboard';
 import { Content } from './Records';
 import '@s2c/design-tokens/web.css';
 import './style.css';
-const Dashboard = lazy(() =>
-  import('./Dashboard').then((m) => ({ default: m.Dashboard })),
-);
-const pages = {
-  Dashboard: LayoutDashboard,
-  'Live Operations': MapPin,
-  Deliveries: Package,
-  Sellers: Store,
-  Riders: Bike,
-  'Rider Verification': ShieldCheck,
-  Payments: Wallet,
-  'COD Management': Banknote,
-  Settlements: Landmark,
-  Pricing: Tags,
-  'Assignment Settings': SlidersHorizontal,
-  Complaints: MessagesSquare,
-  Reports: ChartColumn,
-  Notifications: Bell,
-  Settings,
-  'Audit Logs': History,
-};
-const path = (p: string) =>
-  p === 'Dashboard' ? '/' : '/' + p.toLowerCase().replaceAll(' ', '-');
+
+const SIDEBAR_ITEMS = [
+  { name: 'Overview', path: '/', Icon: LayoutGrid },
+  { name: 'Batches', path: '/batches', Icon: Package },
+  { name: 'Riders', path: '/riders', Icon: Bike },
+  { name: 'Companies', path: '/companies', Icon: Building2 },
+  { name: 'Payments', path: '/payments', Icon: CreditCard },
+  { name: 'Disputes', path: '/disputes', Icon: AlertCircle },
+  { name: 'Settings', path: '/settings', Icon: Settings },
+] as const;
+
 function App() {
-  const { data, error, busy, offline } = state(),
-    [open, set] = useState(false),
-    [reveal, show] = useState(false),
-    location = useLocation(),
-    page =
-      Object.keys(pages).find((p) => path(p) === location.pathname) ||
-      'Dashboard';
-  const signed = !!data;
+  const { user, error, busy, loading, offline, socketConnected, companies, overview } = state();
+  const [reveal, show] = useState(false);
+  const [newBatchOpen, setNewBatchOpen] = useState(false);
+  const location = useLocation();
+
+  const currentItem =
+    SIDEBAR_ITEMS.find((item) => item.path === location.pathname) ||
+    SIDEBAR_ITEMS[0];
+  const page = currentItem.name;
+
   useEffect(() => {
-    if (signed) {
-      const sync = () => {
-        if (!state.getState().busy)
-          void load().catch(() => patch({ offline: true }));
-      };
-      const off = api.subscribe(sync, (online) => patch({ offline: !online }));
-      window.addEventListener('online', sync);
-      return () => {
-        off();
-        window.removeEventListener('online', sync);
-      };
-    }
-  }, [signed]);
+    void bootstrapAdmin();
+  }, []);
+
   useEffect(() => {
-    set(false);
-    patch({ error: '' });
     window.scrollTo(0, 0);
   }, [page]);
-  useEffect(() => {
-    if (!open) return;
-    const escape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') set(false);
-    };
-    window.addEventListener('keydown', escape);
-    const desktop = matchMedia('(min-width: 961px)');
-    const resize = () => {
-      if (desktop.matches) set(false);
-    };
-    desktop.addEventListener('change', resize);
-    const trigger = document.querySelector<HTMLButtonElement>(
-      'header button[aria-label="Navigation"]',
-    );
-    document
-      .querySelector<HTMLButtonElement>(
-        'aside button[aria-label="Close navigation"]',
-      )
-      ?.focus();
-    return () => {
-      window.removeEventListener('keydown', escape);
-      desktop.removeEventListener('change', resize);
-      trigger?.focus();
-    };
-  }, [open]);
-  if (!data)
+
+  if (!user) {
+    if (loading) {
+      return (
+        <main className="login">
+          <div style={{ width: 'min(480px, 100%)' }}>
+            <LoadingSkeleton rows={4} />
+          </div>
+        </main>
+      );
+    }
+
     return (
       <main className="login">
         <div className="access">
           <div className="cover">
+            <Brand subtitle="Admin Console" />
             <img
-              src="/lahore.jpg"
-              alt="S2C rider delivering a parcel in Lahore"
+              src="/admin-hero.jpg"
+              alt="Lahore skyline with Badshahi Mosque, Minar-e-Pakistan, and S2C delivery routes"
             />
+            <div className="cover-copy">
+              <h2>Same-city dispatch for Lahore</h2>
+              <p>
+                Monitor zone batches, rider deposit limits, verified delivery
+                proofs, and seller settlements from one clear console.
+              </p>
+              <div className="zone-pills">
+                {['Gulberg', 'DHA', 'Johar Town', 'Model Town'].map((z) => (
+                  <span key={z} className="zone-chip">
+                    {z}
+                  </span>
+                ))}
+              </div>
+            </div>
           </div>
+
           <form
             className="panel stack"
             onSubmit={(e) => {
               e.preventDefault();
               const fields = Object.fromEntries(new FormData(e.currentTarget));
-              void act(async () => {
-                await api.call('auth/login', {
-                  Role: 'Admin',
-                  Phone: String(fields.Phone),
-                  Password: String(fields.Password),
-                });
-                await load();
-              });
+              void loginAdmin(String(fields.Phone), String(fields.Password));
             }}
           >
-            <div className="row">
-              <Brand />
-              <Appearance />
-            </div>
-            <div className="stack login-title">
+            <div className="stack" style={{ gap: 4 }}>
               <h1>Operations sign in</h1>
-              <p>Manage deliveries, riders and settlements in Lahore.</p>
+              <p>
+                Enter your admin phone and password to manage Lahore operations.
+              </p>
             </div>
 
             <label>
               Phone
               <input
+                className="auth-input"
                 name="Phone"
                 type="tel"
                 required
+                placeholder="0300 0000000"
                 autoComplete="username"
-                defaultValue={api.mock ? demo.Admin : ''}
               />
             </label>
             <label>
               Password
               <span className="secret">
                 <input
+                  className="auth-input"
                   name="Password"
                   type={reveal ? 'text' : 'password'}
                   required
+                  placeholder="Enter password"
                   autoComplete="current-password"
-                  defaultValue={api.mock ? demo.password : ''}
                 />
                 <button
                   className="icon"
@@ -169,157 +140,196 @@ function App() {
                   aria-label={reveal ? 'Hide password' : 'Show password'}
                   onClick={() => show(!reveal)}
                 >
-                  {reveal ? <EyeOff /> : <Eye />}
+                  {reveal ? <EyeOff size={18} /> : <Eye size={18} />}
                 </button>
               </span>
             </label>
             {error && <p role="alert">{error}</p>}
             <button disabled={busy} className="primary">
               {busy ? 'Signing in…' : 'Sign in'}
-              <ArrowRight />
+              <ArrowRight size={16} />
             </button>
-            {api.mock && (
-              <small className="demo-note">
-                Demo account · All activity and payments are simulated.
-              </small>
-            )}
           </form>
         </div>
       </main>
     );
+  }
+
+  const todayLabel = new Date().toLocaleDateString('en-PK', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+
   return (
     <div className="shell">
-      {open && (
-        <button
-          aria-label="Dismiss menu"
-          className="scrim"
-          onClick={() => set(false)}
-        />
-      )}
-      <aside className={open ? 'open' : ''}>
-        <div className="row">
-          <Brand />
-          <button
-            className="mobile"
-            aria-label="Close navigation"
-            onClick={() => set(false)}
-          >
-            <X />
-          </button>
-        </div>
-        <nav>
-          {Object.entries(pages).map(([name, Icon], i) => (
-            <div key={name}>
-              {[0, 3, 6, 11].includes(i) && (
-                <small>
-                  {
-                    (
-                      {
-                        0: 'Operations',
-                        3: 'Network',
-                        6: 'Finance & rules',
-                        11: 'Workspace',
-                      } as Record<number, string>
-                    )[i]
-                  }
-                </small>
-              )}
-              <Link
-                aria-current={page === name ? 'page' : undefined}
-                onClick={() => set(false)}
-                to={path(name)}
-              >
-                <Icon />
-                {name}
-              </Link>
-            </div>
+      <aside>
+        <Brand subtitle="Admin Console" />
+        <nav aria-label="Admin navigation">
+          {SIDEBAR_ITEMS.map(({ name, path, Icon }) => (
+            <Link
+              key={name}
+              to={path}
+              aria-current={page === name ? 'page' : undefined}
+              title={name}
+            >
+              <Icon size={18} />
+              <span className="nav-label">{name}</span>
+            </Link>
           ))}
         </nav>
-        <button
-          onClick={() =>
-            act(async () => {
-              await api.call('auth/logout', undefined);
-              patch({ data: undefined });
-            })
-          }
-        >
-          <LogOut />
-          Log out
-        </button>
-      </aside>
-      <main inert={open}>
-        <header className="row">
-          <div className="flex items-center gap-2">
-            <button
-              className="mobile"
-              aria-expanded={open}
-              aria-label="Navigation"
-              onClick={() => set(!open)}
-            >
-              <Menu />
-            </button>
-            <MapPin size={18} />
-            Lahore
-            {api.mock && <small className="demo-label">Demo</small>}
+
+        <div className="sidebar-footer">
+          <div className="admin-profile">
+            <div className="avatar-chip">
+              {user.name
+                .split(/\s+/)
+                .slice(0, 2)
+                .map((p) => p[0])
+                .join('')
+                .toUpperCase()}
+            </div>
+            <div className="admin-copy">
+              <strong style={{ display: 'block', fontSize: 14 }}>
+                {user.name}
+              </strong>
+              <small>Lahore, Pakistan</small>
+            </div>
           </div>
-          <div className="flex items-center gap-1">
+          <button
+            type="button"
+            className="btn-outline"
+            style={{ width: '100%', justifyContent: 'flex-start' }}
+            onClick={() => void logoutAdmin()}
+          >
+            <LogOut size={16} />
+            <span className="nav-label">Sign out</span>
+          </button>
+        </div>
+      </aside>
+
+      <main className="workspace">
+        <header className="top-bar">
+          <h1>{page}</h1>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 10,
+              flexWrap: 'wrap',
+            }}
+          >
+            <span
+              className="date-pill"
+              style={{
+                background: socketConnected ? 'var(--successSoft)' : 'var(--warningSoft)',
+                color: socketConnected ? 'var(--success)' : 'var(--warning)',
+                fontWeight: 600,
+              }}
+            >
+              ● {socketConnected ? 'Live' : 'Reconnecting'}
+            </span>
+            <span className="date-pill">{todayLabel} • Lahore, Pakistan</span>
             <button
-              aria-label="Refresh"
-              disabled={busy}
-              className="icon"
-              onClick={() => act(load)}
+              type="button"
+              className="btn-outline"
+              disabled={loading || busy}
+              onClick={() => void loadAllAdminData()}
             >
-              <RefreshCw />
+              <RefreshCw size={15} />
+              Refresh
             </button>
-            <Appearance />
-            <Link
-              className="icon"
-              aria-label="Notifications"
-              to="/notifications"
+            <button
+              type="button"
+              className="primary"
+              onClick={() => setNewBatchOpen(true)}
             >
-              <Bell />
-            </Link>
-            <Link className="tile" to="/settings" aria-label="Account">
-              {data.me.name
-                .split(' ')
-                .map((x) => x[0])
-                .join('')}
-            </Link>
+              <Plus size={16} />
+              Form batch
+            </button>
           </div>
         </header>
-        <div className="workspace stack">
-          <div className="row">
-            <div>
-              <h1>{page === 'Dashboard' ? 'Operations overview' : page}</h1>
-              {api.mock && <small>Simulated operations and payments</small>}
-            </div>
-            {page === 'Dashboard' && (
-              <Link className="primary" to="/live-operations">
-                <Radio />
-                Live operations
-              </Link>
-            )}
-          </div>
-          {(error || offline) && (
-            <p role="alert">
-              {error || 'Connection interrupted. Refresh to check status.'}
-            </p>
-          )}
-          {['Dashboard', 'Reports'].includes(page) && (
-            <Suspense fallback={<p>Loading metrics…</p>}>
-              <Dashboard data={data} />
-            </Suspense>
-          )}
-          <Content
-            key={location.pathname + location.search}
-            page={page}
-            data={data}
-          />
-        </div>
+
+        {(error || offline) && (
+          <p role="alert">
+            {error || 'Connection interrupted. Refresh to check status.'}
+          </p>
+        )}
+
+        {loading && !overview ? (
+          <LoadingSkeleton rows={6} />
+        ) : page === 'Overview' ? (
+          <Dashboard />
+        ) : (
+          <Content page={page} />
+        )}
       </main>
+
+      {newBatchOpen && (
+        <dialog open onCancel={() => setNewBatchOpen(false)}>
+          <form
+            className="stack"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const fd = new FormData(e.currentTarget);
+              const sellerId = String(fd.get('sellerId') || '');
+              const zoneId = String(fd.get('zoneId') || '') || undefined;
+              if (!sellerId) return;
+              await runAdminAction(async () => {
+                await apiRequest('/admin/batches/form', {
+                  method: 'POST',
+                  body: { sellerId, zoneId, force: true },
+                });
+                setNewBatchOpen(false);
+              });
+            }}
+          >
+            <div className="row">
+              <h2>Form batch from created orders</h2>
+              <button
+                type="button"
+                className="icon"
+                aria-label="Close"
+                onClick={() => setNewBatchOpen(false)}
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <label>
+              Seller company
+              <select name="sellerId" required defaultValue="">
+                <option value="" disabled>
+                  Select a seller
+                </option>
+                {companies.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.profile?.businessName || c.name} ({c.phone})
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Zone (optional — auto-selects largest queue)
+              <select name="zoneId" defaultValue="">
+                <option value="">Auto-detect zone</option>
+                {(overview?.zones || []).map((z) => (
+                  <option key={z.id} value={z.id}>
+                    {z.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button type="submit" disabled={busy} className="primary">
+              {busy ? 'Forming…' : 'Force-form batch'}
+            </button>
+          </form>
+        </dialog>
+      )}
     </div>
   );
 }
+
 createRoot(document.getElementById('root')!).render(
   <Boundary>
     <BrowserRouter>

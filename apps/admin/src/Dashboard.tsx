@@ -1,229 +1,250 @@
 import { useState } from 'react';
-import { active, money, Snapshot } from '@s2c/shared';
-import {
-  Bike,
-  PackageCheck,
-  Package,
-  Wallet,
-  ArrowUpRight,
-} from 'lucide-react';
-import {
-  AreaChart,
-  Area,
-  XAxis,
-  YAxis,
-  ResponsiveContainer,
-  CartesianGrid,
-  Tooltip,
-} from 'recharts';
 import { Link } from 'react-router-dom';
-export function Dashboard({ data }: { data: Snapshot }) {
-  const { jobs, users } = data,
-    riders = users.filter((u) => u.role === 'Rider'),
-    online = riders.filter((u) => u.online),
-    done = jobs.filter((activeJob) => activeJob.status === 'Delivered');
-  const inTransit = jobs.filter(active).length,
-    failed = jobs.filter((j) => j.status === 'Failed delivery').length;
-  const pending = done.filter((j) => j.cash !== 'Settled'),
-    cod = pending.reduce((n, j) => n + j.cod, 0),
-    fees = jobs.filter((j) => j.paid).reduce((n, j) => n + j.quote.fee, 0),
-    pay = done.reduce((n, j) => n + j.quote.earnings, 0);
-  const assigned = jobs.flatMap((j) => {
-    const h = j.history.find((h) => h.status === 'Rider assigned');
-    return h ? [(h.at - j.created) / 1000] : [];
-  });
-  const [hours, setHours] = useState(14);
-  const count = hours === 14 ? 7 : hours === 6 ? 6 : 8;
-  const duration = (hours * 3600000) / count;
-  const buckets = Array.from({ length: count }, (_, i) => {
-    const from = Date.now() - (count - i) * duration;
-    return {
-      time: new Date(from).toLocaleTimeString('en-GB', {
-        hour: '2-digit',
-        minute: '2-digit',
-        timeZone: 'Asia/Karachi',
-      }),
-      Bookings: jobs.filter(
-        (j) => j.created >= from && j.created < from + duration,
-      ).length,
-      Completed: done.filter(
-        (j) =>
-          j.history.at(-1)!.at >= from &&
-          j.history.at(-1)!.at < from + duration,
-      ).length,
-    };
-  });
-  const cards = [
+import { Layers, MapPin, Banknote, TrendingDown, X } from 'lucide-react';
+import {
+  Status,
+  LahoreZonesMap,
+  EmptyState,
+  ErrorState,
+} from '@s2c/design-tokens/web';
+import {
+  state,
+  formatPkr,
+  loadAllAdminData,
+  type ApiBatch,
+} from './service';
+
+export function Dashboard() {
+  const { overview, batches, error } = state();
+  const [selectedBatch, setSelectedBatch] = useState<ApiBatch | null>(null);
+
+  if (!overview) {
+    return (
+      <section className="panel">
+        <ErrorState
+          message={error || 'Unable to load operations overview.'}
+          onRetry={() => void loadAllAdminData()}
+        />
+      </section>
+    );
+  }
+
+  const stats = [
     {
-      label: 'Active deliveries',
-      value: inTransit,
-      meta: failed + ' failed',
-      Icon: Package,
-      url: 'deliveries?scope=active',
+      id: 'batches',
+      label: 'Active batches',
+      value: String(overview.stats.activeBatches),
+      trend: `${overview.zones.length} active Lahore zones`,
+      to: '/batches',
+      Icon: Layers,
     },
     {
-      label: 'Completed',
-      value: done.length,
-      meta: jobs.length + ' total bookings',
-      Icon: PackageCheck,
-      url: 'deliveries?status=Delivered',
+      id: 'deliveries',
+      label: 'Deliveries today',
+      value: String(overview.stats.deliveriesToday),
+      trend: `${overview.stats.pendingApprovals} pending approvals`,
+      to: '/batches',
+      Icon: MapPin,
     },
     {
-      label: 'Online riders',
-      value: online.length,
-      meta:
-        online.filter((u) => !jobs.some((j) => j.rider === u.id && active(j)))
-          .length + ' available',
-      Icon: Bike,
-      url: 'riders?scope=online',
+      id: 'cod',
+      label: 'COD collected today',
+      value: formatPkr(overview.stats.codCollectedTodayPaisa),
+      trend: 'Verified OTP + photo handovers',
+      to: '/payments',
+      Icon: Banknote,
     },
     {
-      label: 'Outstanding COD',
-      value: money(cod),
-      meta: pending.length + ' pending settlements',
-      Icon: Wallet,
-      url: 'settlements?scope=outstanding',
+      id: 'returns',
+      label: 'Returns rate',
+      value: `${overview.stats.returnsPercent}%`,
+      trend: 'Proof-verified attempts only',
+      to: '/disputes',
+      Icon: TrendingDown,
     },
   ];
+
+  const visibleBatches = batches.slice(0, 6);
+
   return (
-    <>
-      <section className="stats">
-        {cards.map(({ label, value, meta, Icon, url }) => (
-          <Link className="panel stack metric" to={'/' + url} key={label}>
-            <div className="row">
-              <span className="tile">
-                <Icon />
+    <div className="section-stack">
+      {/* Lahore Skyline Admin Hero Strip */}
+      <section className="hero-strip">
+        <div className="stack" style={{ gap: 10 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <Status value="Live dispatch" />
+            <small>{overview.zones.length} active Lahore zones</small>
+          </div>
+          <h2 style={{ fontSize: 22, fontWeight: 700 }}>
+            Lahore Zone Operations Hub
+          </h2>
+          <p>
+            Track 5–10 order rider batches, verify OTP & photo proof bundles,
+            and clear Sunday weekly invoices in one live console.
+          </p>
+          <div className="zone-pills">
+            {overview.zones.slice(0, 6).map((z) => (
+              <span key={z.id} className="zone-chip">
+                {z.name} ({z.activeBatches})
               </span>
-              <span>{label}</span>
-              <ArrowUpRight />
-            </div>
-            <strong>{value}</strong>
-            <small>{meta}</small>
-          </Link>
-        ))}
+            ))}
+          </div>
+        </div>
+        <img
+          src="/admin-hero.jpg"
+          alt="Lahore skyline with Badshahi Mosque, Minar-e-Pakistan, and active delivery routes"
+        />
       </section>
-      <div className="charts">
-        <section className="panel stack">
-          <div className="row">
-            <h2>Delivery volume</h2>
-            <select
-              className="period"
-              aria-label="Delivery volume period"
-              value={hours}
-              onChange={(e) => setHours(+e.target.value)}
-            >
-              {[6, 14, 24].map((h) => (
-                <option key={h} value={h}>
-                  Last {h} hours
-                </option>
-              ))}
-            </select>
+
+      {/* 4 Stat Cards with orange icon chips */}
+      <section className="stats" aria-label="Key metrics">
+        {stats.map((stat) => {
+          const Icon = stat.Icon;
+          return (
+            <Link key={stat.id} to={stat.to} className="metric">
+              <div className="metric-head">
+                <span className="icon-chip" style={{ width: 34, height: 34 }}>
+                  <Icon size={17} />
+                </span>
+                <span>{stat.label}</span>
+              </div>
+              <strong>{stat.value}</strong>
+              <small>{stat.trend}</small>
+            </Link>
+          );
+        })}
+      </section>
+
+      {/* Bottom 2-column grid: Lahore Zone Map + Live Batches */}
+      <div className="overview-grid">
+        <section
+          className="panel stack"
+          style={{ background: 'var(--warmSection)' }}
+        >
+          <div>
+            <h2>Lahore Zone Map</h2>
+            <p>Active routes for today’s batches</p>
           </div>
-          <div className="flex flex-wrap gap-4">
-            <span className="key">Bookings</span>
-            <span className="key second">Completed</span>
-            <small>Pakistan time</small>
-          </div>
-          <div
-            style={{ height: 215 }}
-            aria-label={buckets
-              .map(
-                (b) =>
-                  b.time +
-                  ' ' +
-                  b.Bookings +
-                  ' booked ' +
-                  b.Completed +
-                  ' completed',
-              )
-              .join(', ')}
-          >
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart
-                data={buckets}
-                margin={{ left: -28, right: 18, top: 8 }}
-              >
-                <defs>
-                  <linearGradient id="booking-fill" x1="0" y1="0" x2="0" y2="1">
-                    <stop
-                      offset="0"
-                      stopColor="var(--accent)"
-                      stopOpacity=".26"
-                    />
-                    <stop
-                      offset="1"
-                      stopColor="var(--accent)"
-                      stopOpacity=".01"
-                    />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid
-                  vertical={false}
-                  stroke="var(--border)"
-                  strokeDasharray="4 4"
-                />
-                <XAxis
-                  dataKey="time"
-                  fontSize={12}
-                  tickLine={false}
-                  axisLine={false}
-                  stroke="var(--muted)"
-                />
-                <YAxis
-                  allowDecimals={false}
-                  fontSize={12}
-                  tickLine={false}
-                  axisLine={false}
-                  stroke="var(--muted)"
-                />
-                <Tooltip
-                  contentStyle={{
-                    background: 'var(--surface)',
-                    borderRadius: 12,
-                  }}
-                />
-                {['Bookings', 'Completed'].map((key, i) => (
-                  <Area
-                    key={key}
-                    type="monotone"
-                    dataKey={key}
-                    strokeWidth={2.5}
-                    stroke={i ? 'var(--info)' : 'var(--accent)'}
-                    fill={i ? 'transparent' : 'url(#booking-fill)'}
-                    strokeDasharray={i ? '6 4' : undefined}
-                    fillOpacity={1}
-                    isAnimationActive={false}
-                  />
-                ))}
-              </AreaChart>
-            </ResponsiveContainer>
-          </div>
+          <LahoreZonesMap />
         </section>
-        <section className="panel stack performance">
-          <h2>Dispatch performance</h2>
-          {Object.entries({
-            'Assignment success': jobs.length
-              ? Math.round((100 * assigned.length) / jobs.length) + '%'
-              : '—',
-            'Average match': assigned.length
-              ? Math.round(
-                  assigned.reduce((a, b) => a + b, 0) / assigned.length,
-                ) + ' sec'
-              : '—',
-            'Registered sellers': users.filter((u) => u.role === 'Seller')
-              .length,
-            'Registered riders': riders.length,
-            'Delivery fees': money(fees),
-            'Rider compensation': money(pay),
-            'Gross margin': money(fees - pay),
-          }).map(([k, v]) => (
-            <div className="row" key={k}>
-              <p>{k}</p>
-              <b>{v}</b>
-            </div>
-          ))}
+
+        <section className="stack">
+          <div className="row">
+            <h2>Live batches</h2>
+            <Link to="/batches">View all</Link>
+          </div>
+          <div className="panel" style={{ padding: 0, overflow: 'hidden' }}>
+            {visibleBatches.length ? (
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Batch</th>
+                      <th>Company</th>
+                      <th>Rider</th>
+                      <th>Stops</th>
+                      <th>Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {visibleBatches.map((batch) => (
+                      <tr
+                        key={batch.id}
+                        onClick={() => setSelectedBatch(batch)}
+                      >
+                        <td>
+                          <strong>{batch.publicCode}</strong>
+                        </td>
+                        <td>
+                          {batch.seller.sellerProfile?.businessName ||
+                            batch.seller.name}
+                        </td>
+                        <td>
+                          {batch.rider?.name ||
+                            batch.offeredRider?.name ||
+                            'Unassigned'}
+                        </td>
+                        <td>{batch.stops.length}</td>
+                        <td>
+                          <Status value={batch.status} />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <EmptyState
+                imageSrc="/empty-orders.jpg"
+                title="No batches yet"
+                description="Batches appear here automatically once a seller creates 5+ orders in a zone."
+              />
+            )}
+          </div>
+          <small style={{ textAlign: 'right' }}>
+            Showing {visibleBatches.length} of {batches.length} total batches
+          </small>
         </section>
       </div>
-    </>
+
+      {/* Batch detail drawer/modal */}
+      {selectedBatch && (
+        <dialog open onCancel={() => setSelectedBatch(null)}>
+          <div className="stack">
+            <div className="row">
+              <div>
+                <h2>
+                  {selectedBatch.publicCode} •{' '}
+                  {selectedBatch.seller.sellerProfile?.businessName ||
+                    selectedBatch.seller.name}
+                </h2>
+                <small>
+                  {selectedBatch.rider?.name || 'Unassigned'} •{' '}
+                  {selectedBatch.zone.name} Zone •{' '}
+                  {selectedBatch.totalDistanceKm} km
+                </small>
+              </div>
+              <button
+                type="button"
+                className="icon"
+                aria-label="Close"
+                onClick={() => setSelectedBatch(null)}
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <Status value={selectedBatch.status} />
+            <div className="stack">
+              {selectedBatch.stops.map((stop) => (
+                <div
+                  key={stop.id}
+                  className="panel"
+                  style={{
+                    padding: 12,
+                    background:
+                      stop.status === 'PENDING'
+                        ? 'var(--primaryTintBg)'
+                        : 'var(--card)',
+                  }}
+                >
+                  <div className="row">
+                    <strong>
+                      Stop {stop.sequence} • {stop.order.customerName}
+                    </strong>
+                    <Status value={stop.status} />
+                  </div>
+                  <p>
+                    {stop.order.publicCode} • {stop.order.address}
+                  </p>
+                  <small>
+                    {stop.order.paymentType} {formatPkr(stop.order.amountPaisa)}
+                  </small>
+                </div>
+              ))}
+            </div>
+          </div>
+        </dialog>
+      )}
+    </div>
   );
 }

@@ -1,0 +1,467 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  SELLER
+  RIDER
+  ADMIN
+}
+
+enum UserStatus {
+  PENDING_OTP
+  ACTIVE
+  SUSPENDED
+}
+
+enum DocumentStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+enum PaymentType {
+  COD
+  PREPAID
+}
+
+enum OrderStatus {
+  CREATED
+  IN_BATCH
+  OUT_FOR_DELIVERY
+  DELIVERED
+  FAILED_ATTEMPT
+  RETURNED
+  CANCELLED
+}
+
+enum BatchStatus {
+  FORMING
+  OFFERED
+  ACCEPTED
+  PICKED_UP
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum StopStatus {
+  PENDING
+  DELIVERED
+  FAILED
+  RETURNED
+}
+
+enum FailedReason {
+  NO_ANSWER
+  WRONG_ADDRESS
+  REFUSED
+  SHOP_CLOSED
+}
+
+enum DisputeStatus {
+  NONE
+  OPEN
+  APPROVED
+  REJECTED
+}
+
+enum LedgerAccountType {
+  RIDER_DEPOSIT
+  RIDER_EARNING
+  SELLER_COD
+  SELLER_FEES
+  PLATFORM
+}
+
+enum LedgerEntryType {
+  DEPOSIT_TOPUP
+  DEPOSIT_DEDUCTION
+  COD_COLLECTED
+  COD_TRANSFERRED
+  RIDER_EARNING_DAILY
+  RIDER_PAYOUT_PAID
+  SELLER_COD_EARNED
+  SELLER_PAYOUT
+  WEEKLY_INVOICE
+  WEEKLY_INVOICE_PAID
+  RETURN_CHARGE
+  ADJUSTMENT
+}
+
+enum PaymentProvider {
+  JAZZCASH
+  EASYPAISA
+  SIMULATED
+}
+
+enum PaymentPurpose {
+  RIDER_COD_TRANSFER
+  DEPOSIT_TOPUP
+  WEEKLY_INVOICE
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+}
+
+enum InvoiceStatus {
+  DUE
+  PAID
+  OVERDUE
+}
+
+enum PayoutKind {
+  RIDER_DAILY
+  SELLER_COD
+}
+
+enum PayoutStatus {
+  PENDING
+  SCHEDULED
+  PAID
+}
+
+enum OtpPurpose {
+  REGISTER
+  LOGIN
+  FORGOT_PASSWORD
+}
+
+model User {
+  id           String     @id @default(cuid())
+  role         UserRole
+  name         String
+  phone        String     @unique
+  passwordHash String
+  status       UserStatus @default(PENDING_OTP)
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  sellerProfile   SellerProfile?
+  riderProfile    RiderProfile?
+  depositAccount  DepositAccount?
+  sellerOrders    Order[]         @relation("SellerOrders")
+  sellerBatches   Batch[]         @relation("SellerBatches")
+  riderBatches    Batch[]         @relation("RiderBatches")
+  offeredBatches  Batch[]         @relation("OfferedRiderBatches")
+  ledgerEntries   LedgerEntry[]
+  payments        Payment[]
+  weeklyInvoices  WeeklyInvoice[]
+  payouts         Payout[]
+  notifications   Notification[]
+  refreshTokens   RefreshToken[]
+
+  @@index([role, status])
+}
+
+model RefreshToken {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Zone {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  slug        String   @unique
+  centerLat   Float
+  centerLng   Float
+  radiusKm    Float    @default(5.0)
+  polygonJson Json?
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+
+  sellers SellerProfile[]
+  riders  RiderProfile[]
+  orders  Order[]
+  batches Batch[]
+}
+
+model SellerProfile {
+  id                  String   @id @default(cuid())
+  userId              String   @unique
+  businessName        String
+  pickupAddress       String
+  pickupLat           Float
+  pickupLng           Float
+  zoneId              String?
+  payoutMethod        String?
+  payoutAccountTitle  String?
+  payoutAccountNumber String?
+  approved            Boolean  @default(false)
+  rejectionReason     String?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  user User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  zone Zone? @relation(fields: [zoneId], references: [id])
+
+  @@index([zoneId])
+  @@index([approved])
+}
+
+model RiderProfile {
+  id                     String         @id @default(cuid())
+  userId                 String         @unique
+  vehicleType            String
+  vehicleNumber          String?
+  cnic                   String?
+  cnicFrontPath          String?
+  cnicBackPath           String?
+  licenceInfo            String?
+  licenceNumber          String?
+  licencePhotoPath       String?
+  vehiclePhotoPath       String?
+  payoutMethod           String?
+  payoutAccountTitle     String?
+  payoutAccountNumber    String?
+  zoneId                 String?
+  online                 Boolean        @default(false)
+  currentLat             Float?
+  currentLng             Float?
+  lastLocationAt         DateTime?
+  cnicStatus             DocumentStatus @default(PENDING)
+  licenceStatus          DocumentStatus @default(PENDING)
+  vehicleStatus          DocumentStatus @default(PENDING)
+  cnicRejectionReason    String?
+  licenceRejectionReason String?
+  vehicleRejectionReason String?
+  approved               Boolean        @default(false)
+  rejectionReason        String?
+  createdAt              DateTime       @default(now())
+  updatedAt              DateTime       @updatedAt
+
+  user User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  zone Zone? @relation(fields: [zoneId], references: [id])
+
+  @@index([zoneId, online, approved])
+}
+
+model Order {
+  id            String      @id @default(cuid())
+  publicCode    String      @unique
+  sellerId      String
+  customerName  String
+  customerPhone String
+  customerEmail String?
+  address       String
+  lat           Float
+  lng           Float
+  zoneId        String
+  amountPaisa   Int
+  paymentType   PaymentType @default(COD)
+  status        OrderStatus @default(CREATED)
+  deliveryCode  String
+  trackingToken String      @unique
+  labelPdfPath  String?
+  feePaisa      Int         @default(0)
+  notes         String?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  deliveredAt   DateTime?
+
+  seller User       @relation("SellerOrders", fields: [sellerId], references: [id], onDelete: Cascade)
+  zone   Zone       @relation(fields: [zoneId], references: [id])
+  stop   BatchStop?
+
+  @@index([sellerId, status, createdAt])
+  @@index([zoneId, status])
+  @@index([publicCode])
+}
+
+model Batch {
+  id                String      @id @default(cuid())
+  publicCode        String      @unique
+  sellerId          String
+  riderId           String?
+  offeredToRiderId  String?
+  zoneId            String
+  status            BatchStatus @default(FORMING)
+  totalValuePaisa   Int         @default(0)
+  totalDistanceKm   Float       @default(0)
+  riderEarningPaisa Int         @default(0)
+  offeredAt         DateTime?
+  offerExpiresAt    DateTime?
+  acceptedAt        DateTime?
+  pickedUpAt        DateTime?
+  completedAt       DateTime?
+  declinedRiderIds  String[]    @default([])
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
+
+  seller       User        @relation("SellerBatches", fields: [sellerId], references: [id], onDelete: Cascade)
+  rider        User?       @relation("RiderBatches", fields: [riderId], references: [id])
+  offeredRider User?       @relation("OfferedRiderBatches", fields: [offeredToRiderId], references: [id])
+  zone         Zone        @relation(fields: [zoneId], references: [id])
+  stops        BatchStop[]
+
+  @@index([sellerId, status])
+  @@index([riderId, status])
+  @@index([offeredToRiderId, status])
+  @@index([zoneId, status])
+}
+
+model BatchStop {
+  id             String        @id @default(cuid())
+  batchId        String
+  orderId        String        @unique
+  sequence       Int
+  status         StopStatus    @default(PENDING)
+  proofPhotoPath String?
+  failedReason   FailedReason?
+  callLog        Json?
+  riderLat       Float?
+  riderLng       Float?
+  proofVerified  Boolean       @default(false)
+  disputeStatus  DisputeStatus @default(NONE)
+  disputeNote    String?
+  arrivedAt      DateTime?
+  completedAt    DateTime?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  batch Batch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@unique([batchId, sequence])
+  @@index([batchId, status])
+  @@index([disputeStatus])
+}
+
+model DepositAccount {
+  id           String   @id @default(cuid())
+  riderId      String   @unique
+  balancePaisa Int      @default(0)
+  limitPaisa   Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  rider User @relation(fields: [riderId], references: [id], onDelete: Cascade)
+}
+
+model LedgerEntry {
+  id             String            @id @default(cuid())
+  accountType    LedgerAccountType
+  userId         String?
+  type           LedgerEntryType
+  amountPaisa    Int
+  referenceType  String
+  referenceId    String
+  idempotencyKey String            @unique
+  note           String?
+  createdAt      DateTime          @default(now())
+
+  user User? @relation(fields: [userId], references: [id])
+
+  @@index([userId, accountType, createdAt])
+  @@index([referenceType, referenceId])
+}
+
+model Payment {
+  id             String          @id @default(cuid())
+  userId         String
+  provider       PaymentProvider
+  purpose        PaymentPurpose
+  referenceId    String?
+  amountPaisa    Int
+  status         PaymentStatus   @default(PENDING)
+  providerRef    String?
+  idempotencyKey String          @unique
+  rawCallback    Json?
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, purpose, status])
+}
+
+model WeeklyInvoice {
+  id             String        @id @default(cuid())
+  invoiceNumber  String        @unique
+  sellerId       String
+  weekStart      DateTime
+  weekEnd        DateTime
+  ordersCount    Int
+  deliveredCount Int
+  returnedCount  Int
+  totalFeesPaisa Int
+  status         InvoiceStatus @default(DUE)
+  paidAt         DateTime?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  seller User @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+
+  @@unique([sellerId, weekStart])
+  @@index([sellerId, status])
+}
+
+model Payout {
+  id            String       @id @default(cuid())
+  userId        String
+  kind          PayoutKind
+  amountPaisa   Int
+  status        PayoutStatus @default(SCHEDULED)
+  referenceType String?
+  referenceId   String?
+  scheduledFor  DateTime
+  paidAt        DateTime?
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, kind, status])
+  @@index([scheduledFor, status])
+}
+
+model OtpCode {
+  id         String     @id @default(cuid())
+  phone      String
+  codeHash   String
+  purpose    OtpPurpose
+  expiresAt  DateTime
+  attempts   Int        @default(0)
+  consumedAt DateTime?
+  createdAt  DateTime   @default(now())
+
+  @@index([phone, purpose, createdAt])
+}
+
+model Notification {
+  id            String    @id @default(cuid())
+  userId        String
+  title         String
+  body          String
+  referenceType String?
+  referenceId   String?
+  readAt        DateTime?
+  createdAt     DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt, createdAt])
+}
+
+model Setting {
+  key         String   @id
+  value       String
+  description String?
+  updatedAt   DateTime @updatedAt
+}
