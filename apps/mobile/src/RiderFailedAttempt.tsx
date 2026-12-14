@@ -1,13 +1,14 @@
 import { useState } from 'react';
 import { Pressable, View } from 'react-native';
+import { Image } from 'expo-image';
 import {
   Camera,
   Phone,
   MessageCircle,
   CheckCircle2,
   ShieldAlert,
-  Home,
 } from 'lucide-react-native';
+import { illustrations } from './illustrations';
 import { MOCK_FAILED_ATTEMPT_CALLS } from './mockUi';
 import { useApp, go, patch, updateStopStatus } from './store';
 import { B, H, Panel, Radio, Row, Sub, T, useTheme } from './ui';
@@ -50,17 +51,28 @@ export function RiderFailedAttempt() {
         </Sub>
       </View>
 
-      {/* Proof requirement note (docs/Abdullah.md §7) */}
+      {/* Proof notice card */}
       <Panel variant="tint">
-        <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10 }}>
-          <ShieldAlert size={18} color={c.primary} />
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+          <View
+            style={{
+              width: 36,
+              height: 36,
+              borderRadius: 10,
+              backgroundColor: c.primarySoft,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <ShieldAlert size={18} color={c.primaryPressed} />
+          </View>
           <T size={13} semibold color={c.text}>
             Return payment needs proof: location, calls, photo.
           </T>
         </View>
       </Panel>
 
-      {/* Reason select list */}
+      {/* Reason radio list */}
       <Panel variant="white">
         <Radio
           title="Select reason"
@@ -70,7 +82,7 @@ export function RiderFailedAttempt() {
         />
       </Panel>
 
-      {/* Call log rows */}
+      {/* Call & message log rows */}
       <Panel variant="white">
         <Row nowrap>
           <H>Call & message log</H>
@@ -91,8 +103,8 @@ export function RiderFailedAttempt() {
             >
               <View
                 style={{
-                  width: 34,
-                  height: 34,
+                  width: 36,
+                  height: 36,
                   borderRadius: 10,
                   backgroundColor: c.primarySoft,
                   alignItems: 'center',
@@ -100,9 +112,9 @@ export function RiderFailedAttempt() {
                 }}
               >
                 {log.channel === 'WhatsApp' ? (
-                  <MessageCircle size={16} color={c.primary} />
+                  <MessageCircle size={16} color={c.primaryPressed} />
                 ) : (
-                  <Phone size={16} color={c.primary} />
+                  <Phone size={16} color={c.primaryPressed} />
                 )}
               </View>
               <View style={{ flex: 1 }}>
@@ -128,22 +140,27 @@ export function RiderFailedAttempt() {
               gap: 12,
               padding: 12,
               borderRadius: 12,
-              backgroundColor: c.surface,
+              backgroundColor: c.primaryTintBg,
               borderWidth: 1,
               borderColor: c.primary,
             }}
           >
             <View
               style={{
-                width: 56,
-                height: 56,
+                width: 60,
+                height: 52,
                 borderRadius: 10,
-                backgroundColor: c.primarySoft,
-                alignItems: 'center',
-                justifyContent: 'center',
+                overflow: 'hidden',
+                borderWidth: 1,
+                borderColor: c.border,
               }}
             >
-              <Home size={24} color={c.primary} />
+              <Image
+                source={illustrations.trackingHero}
+                contentFit="cover"
+                accessibilityLabel="Uploaded house door proof thumbnail"
+                style={{ width: '100%', height: '100%' }}
+              />
             </View>
             <View style={{ flex: 1, gap: 2 }}>
               <View
@@ -160,7 +177,7 @@ export function RiderFailedAttempt() {
               accessibilityRole="button"
               onPress={() => setHousePhoto(false)}
             >
-              <T size={12} semibold color={c.primary}>
+              <T size={12} semibold color={c.primaryPressed}>
                 Replace
               </T>
             </Pressable>
@@ -169,7 +186,7 @@ export function RiderFailedAttempt() {
           <B
             kind="outline"
             title="Upload house / door photo"
-            icon={<Camera size={18} color={c.primary} />}
+            icon={<Camera size={18} color={c.primaryPressed} />}
             on={() => {
               setHousePhoto(true);
               if (errorText) setErrorText('');

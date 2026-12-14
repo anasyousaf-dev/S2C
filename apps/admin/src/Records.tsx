@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { X, Camera, MapPin, Phone, Check, Ban } from 'lucide-react';
-import { Status, EmptyState } from '@s2c/design-tokens/web';
+import { Status, EmptyState, Appearance } from '@s2c/design-tokens/web';
 import { Snapshot } from '@s2c/shared';
 import {
   ADMIN_BATCHES,
@@ -30,6 +30,7 @@ export function Content({
   const [selectedBatch, setSelectedBatch] = useState<AdminBatch | null>(null);
   const [invoices, setInvoices] = useState(ADMIN_WEEKLY_INVOICES);
   const [disputes, setDisputes] = useState<AdminDispute[]>(ADMIN_DISPUTES);
+  const [savedMsg, setSavedMsg] = useState('');
 
   if (page === 'Batches') {
     const filtered = batches.filter(
@@ -108,8 +109,9 @@ export function Content({
             </div>
           ) : (
             <EmptyState
+              imageSrc="/empty-orders.jpg"
               title="No matching batches"
-              description="Try adjusting the zone or status filter."
+              description="Try clearing your zone or status filters."
             />
           )}
         </section>
@@ -138,7 +140,17 @@ export function Content({
               <Status value={selectedBatch.status} />
               <div className="stack">
                 {selectedBatch.stops.map((stop) => (
-                  <div key={stop.orderNo} className="panel" style={{ padding: 12 }}>
+                  <div
+                    key={stop.orderNo}
+                    className="panel"
+                    style={{
+                      padding: 12,
+                      background:
+                        stop.status === 'Active'
+                          ? 'var(--primaryTintBg)'
+                          : 'var(--card)',
+                    }}
+                  >
                     <div className="row">
                       <strong>
                         Stop {stop.index} • {stop.customer}
@@ -258,7 +270,6 @@ export function Content({
     return (
       <div className="section-stack">
         <div className="two-col">
-          {/* Rider payouts (daily) */}
           <section className="panel stack">
             <div>
               <h2>Rider payouts (daily)</h2>
@@ -293,7 +304,6 @@ export function Content({
             </div>
           </section>
 
-          {/* Company payouts (2-3 days) */}
           <section className="panel stack">
             <div>
               <h2>Company COD payouts (2–3 days)</h2>
@@ -329,7 +339,6 @@ export function Content({
           </section>
         </div>
 
-        {/* Weekly invoices */}
         <section className="panel stack">
           <div>
             <h2>Weekly invoices (Mon–Sun)</h2>
@@ -457,23 +466,64 @@ export function Content({
     );
   }
 
-  // Settings (and fallback routes)
+  // Settings (restyled forms + appearance setting)
   return (
     <div className="two-col">
+      <form
+        className="panel stack"
+        onSubmit={(e) => {
+          e.preventDefault();
+          setSavedMsg('Operations rules saved locally.');
+        }}
+      >
+        <h2>Lahore Dispatch Rules</h2>
+        <label>
+          Minimum batch size (orders)
+          <input type="number" defaultValue={5} min={5} max={10} />
+        </label>
+        <label>
+          Max zone route radius (km)
+          <input type="number" defaultValue={10} min={5} max={15} />
+        </label>
+        <label>
+          Default rider security deposit (PKR)
+          <input type="number" defaultValue={10000} min={5000} step={1000} />
+        </label>
+        {savedMsg && (
+          <small style={{ color: 'var(--success)', fontWeight: 600 }}>
+            {savedMsg}
+          </small>
+        )}
+        <button type="submit" className="primary">
+          Save dispatch rules
+        </button>
+      </form>
+
       <section className="panel stack">
-        <h2>Lahore Operations</h2>
-        <p>City: Lahore • Currency: PKR • Timezone: Asia/Karachi</p>
-        <p>Minimum batch size: 5 orders • Zone route target: 8–10 km</p>
-        <p>Company COD settlement: 2–3 days • Rider payout: Daily end of day</p>
-      </section>
-      <section className="panel stack">
-        <h2>Security & Settlement Rules</h2>
-        <p>Default rider security deposit: PKR 10,000</p>
-        <p>Weekly invoice schedule: Sunday 12:00 AM (combined fees only)</p>
-        <p>
-          Active records loaded:{' '}
-          {data ? `${data.jobs.length} orders` : `${ADMIN_BATCHES.length} batches`}
-        </p>
+        <h2>Console Preferences</h2>
+        <div className="row">
+          <div>
+            <strong>Appearance</strong>
+            <p>Switch between Light and Dark theme</p>
+          </div>
+          <Appearance />
+        </div>
+        <div
+          style={{
+            borderTop: '1px solid var(--border)',
+            paddingTop: 12,
+            display: 'grid',
+            gap: 6,
+          }}
+        >
+          <p>City: Lahore • Currency: PKR • Timezone: Asia/Karachi</p>
+          <p>Company COD settlement: 2–3 days • Rider payout: Daily end of day</p>
+          <p>Weekly invoice schedule: Sunday 12:00 AM (combined fees only)</p>
+          <p>
+            Active records:{' '}
+            {data ? `${data.jobs.length} orders` : `${ADMIN_BATCHES.length} batches`}
+          </p>
+        </div>
       </section>
     </div>
   );

@@ -16,7 +16,7 @@ import {
   ArrowRight,
   X,
 } from 'lucide-react';
-import { Appearance, Brand, Boundary } from '@s2c/design-tokens/web';
+import { Brand, Boundary } from '@s2c/design-tokens/web';
 import { api, state, patch, load, act } from './service';
 import { Dashboard } from './Dashboard';
 import { Content } from './Records';
@@ -36,7 +36,10 @@ const SIDEBAR_ITEMS = [
 
 function App() {
   const { data, error, busy, offline } = state();
-  const [previewMode, setPreviewMode] = useState(true);
+  const [previewMode, setPreviewMode] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('view') !== 'signin';
+  });
   const [reveal, show] = useState(false);
   const [newBatchOpen, setNewBatchOpen] = useState(false);
   const [batches, setBatches] = useState<AdminBatch[]>(ADMIN_BATCHES);
@@ -58,11 +61,27 @@ function App() {
       <main className="login">
         <div className="access">
           <div className="cover">
+            <Brand subtitle="Admin Console" />
             <img
-              src="/lahore.jpg"
-              alt="S2C rider delivering a parcel in Lahore"
+              src="/admin-hero.jpg"
+              alt="Lahore skyline with Badshahi Mosque, Minar-e-Pakistan, and S2C delivery routes"
             />
+            <div className="cover-copy">
+              <h2>Same-city dispatch for Lahore</h2>
+              <p>
+                Monitor zone batches, rider deposit limits, verified delivery
+                proofs, and seller settlements from one clear console.
+              </p>
+              <div className="zone-pills">
+                {['Gulberg', 'DHA', 'Johar Town', 'Model Town'].map((z) => (
+                  <span key={z} className="zone-chip">
+                    {z}
+                  </span>
+                ))}
+              </div>
+            </div>
           </div>
+
           <form
             className="panel stack"
             onSubmit={(e) => {
@@ -78,18 +97,15 @@ function App() {
               });
             }}
           >
-            <div className="row">
-              <Brand subtitle="Admin Console" />
-              <Appearance />
-            </div>
             <div className="stack" style={{ gap: 4 }}>
               <h1>Operations sign in</h1>
-              <p>Manage Lahore batches, riders, companies and payouts.</p>
+              <p>Enter your admin phone and password to manage Lahore operations.</p>
             </div>
 
             <label>
               Phone
               <input
+                className="auth-input"
                 name="Phone"
                 type="tel"
                 required
@@ -101,6 +117,7 @@ function App() {
               Password
               <span className="secret">
                 <input
+                  className="auth-input"
                   name="Password"
                   type={reveal ? 'text' : 'password'}
                   required
@@ -177,12 +194,17 @@ function App() {
       </aside>
 
       <main className="workspace">
-        {/* Top bar matching Reference Image 5 */}
         <header className="top-bar">
           <h1>{page}</h1>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 10,
+              flexWrap: 'wrap',
+            }}
+          >
             <span className="date-pill">Tue, 3 Sep 2024 • Lahore, Pakistan</span>
-            <Appearance />
             <button
               type="button"
               className="primary"
@@ -207,7 +229,6 @@ function App() {
         )}
       </main>
 
-      {/* New Batch Dialog */}
       {newBatchOpen && (
         <dialog open onCancel={() => setNewBatchOpen(false)}>
           <form
@@ -216,7 +237,9 @@ function App() {
               e.preventDefault();
               const fd = new FormData(e.currentTarget);
               const company = String(fd.get('company') || 'Zainab Store');
-              const zone = String(fd.get('zone') || 'Gulberg') as AdminBatch['zone'];
+              const zone = String(
+                fd.get('zone') || 'Gulberg',
+              ) as AdminBatch['zone'];
               const rider = 'Rider: ' + String(fd.get('rider') || 'Ahmed R.');
               const stopsCount = Number(fd.get('stops') || 5);
               const nextBatch: AdminBatch = {
@@ -271,7 +294,13 @@ function App() {
             </label>
             <label>
               Stops (min 5)
-              <input name="stops" type="number" min={5} max={10} defaultValue={5} />
+              <input
+                name="stops"
+                type="number"
+                min={5}
+                max={10}
+                defaultValue={5}
+              />
             </label>
             <button type="submit" className="primary">
               Create batch

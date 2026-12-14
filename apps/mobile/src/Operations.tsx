@@ -22,15 +22,16 @@ import {
   ShieldCheck,
   FileText,
   Plus,
-  Bike,
+  Landmark,
 } from 'lucide-react-native';
 import { Job, active, money, date, stages, remaining } from '@s2c/shared';
 import { availability } from './native';
 import { balances } from './balances';
 import { SellerSummary, matches } from './Overview';
-import { Stops } from './TripTools';
-import { City } from './City';
+import { Stops, ActionLine } from './TripTools';
+import { MapPanel } from './City';
 import RouteMap from './RouteMap';
+import { illustrations } from './illustrations';
 import {
   MOCK_BATCH_OFFER,
   MOCK_RIDER_BATCH,
@@ -57,6 +58,7 @@ import {
   T,
   B,
   Panel,
+  HeroBanner,
   Row,
   Toggle,
   Timeline,
@@ -97,8 +99,8 @@ export function BatchOfferScreen({
     return () => clearInterval(id);
   }, [liveOffer]);
 
-  const company = liveOffer ? 'Loom & Line' : MOCK_BATCH_OFFER.company;
-  const ordersCount = liveOffer ? 1 : MOCK_BATCH_OFFER.ordersCount;
+  const company = liveOffer ? 'Zainab Store' : MOCK_BATCH_OFFER.company;
+  const ordersCount = liveOffer ? 5 : MOCK_BATCH_OFFER.ordersCount;
   const totalValueMinor = liveOffer
     ? liveOffer.cod
     : MOCK_BATCH_OFFER.totalValueMinor;
@@ -158,17 +160,31 @@ export function BatchOfferScreen({
         />
       </Row>
 
-      <City scene="batch" stops={MOCK_RIDER_BATCH.stops} compact />
+      <MapPanel scene="batch" stops={MOCK_RIDER_BATCH.stops} compact />
 
-      <Panel variant="tint">
+      <Panel variant="tint" pattern>
         <Sub size={13}>Your earning for this batch</Sub>
-        <T size={28} bold color={c.primary}>
+        <T size={30} bold color={c.primaryPressed}>
           {money(earningMinor)}
         </T>
         <Sub size={12}>Paid end of day • Verified deliveries & km</Sub>
       </Panel>
 
       <Panel variant="white">
+        <Row nowrap>
+          <Sub size={14}>Company</Sub>
+          <T size={15} semibold>
+            {company}
+          </T>
+        </Row>
+        <View style={{ height: 1, backgroundColor: c.border }} />
+        <Row nowrap>
+          <Sub size={14}>Zone</Sub>
+          <T size={15} semibold>
+            {MOCK_BATCH_OFFER.zone}
+          </T>
+        </Row>
+        <View style={{ height: 1, backgroundColor: c.border }} />
         <Row nowrap>
           <Sub size={14}>Orders in batch</Sub>
           <T size={15} semibold>
@@ -184,7 +200,7 @@ export function BatchOfferScreen({
         </Row>
         <View style={{ height: 1, backgroundColor: c.border }} />
         <Row nowrap>
-          <Sub size={14}>Estimated route distance</Sub>
+          <Sub size={14}>Estimated distance</Sub>
           <T size={15} semibold>
             {distanceKm} km
           </T>
@@ -234,8 +250,8 @@ export function Home() {
   ).length;
 
   return (
-    <View style={{ gap: 20 }}>
-      {/* Greeting & status */}
+    <View style={{ gap: 18 }}>
+      {/* Greeting + Online pill */}
       <Row nowrap>
         <View style={{ gap: 2 }}>
           <T size={18} semibold color={c.text}>
@@ -246,7 +262,14 @@ export function Home() {
         <StatusPill value={me.online ? 'Online' : 'Offline'} />
       </Row>
 
-      {/* Online / Offline toggle card */}
+      {/* Rider Home Banner Strip */}
+      <HeroBanner
+        source={illustrations.riderHomeBanner}
+        height={136}
+        alt="Rider cruising along Lahore road with orange delivery route pins"
+      />
+
+      {/* Online for batches card with orange toggle */}
       <Panel variant={me.online ? 'tint' : 'white'}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
           <View
@@ -269,11 +292,11 @@ export function Home() {
               title={me.online ? 'Online for batches' : 'Offline'}
               value={me.online}
               on={(v) => {
-                if (me.status !== 'Approved') {
+                if (me.status !== 'Approved' || me.id.startsWith('preview-')) {
                   patch({
                     data: { ...data, me: { ...me, online: v } },
                     message: v
-                      ? 'Online status updated for preview.'
+                      ? 'You are online for Lahore batches.'
                       : 'You are now offline.',
                   });
                   return;
@@ -285,72 +308,62 @@ export function Home() {
         </View>
         <Sub size={12}>
           {me.online
-            ? 'Receiving zone batches within your security deposit limit.'
+            ? 'Receiving 5–10 order batches within your security deposit limit.'
             : 'Go online to accept batches in your Lahore zone.'}
         </Sub>
       </Panel>
 
-      {/* Today's earning summary + Deposit limit mini-card */}
-      <View style={{ gap: 12 }}>
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => go('Earnings', true)}
-          style={({ pressed }) => ({ opacity: pressed ? 0.85 : 1 })}
-        >
-          <Panel variant="primary">
-            <Row nowrap>
-              <T size={13} color={c.primarySoft}>
-                Today’s earnings
+      {/* Earnings hero: solid orange card with flat dot pattern */}
+      <Pressable
+        accessibilityRole="button"
+        onPress={() => go('Earnings', true)}
+        style={({ pressed }) => ({ opacity: pressed ? 0.9 : 1 })}
+      >
+        <Panel variant="primary" pattern padding={20}>
+          <Row nowrap>
+            <T size={13} color={c.primarySoft}>
+              Today’s earnings
+            </T>
+            <StatusPill
+              value={MOCK_RIDER_WALLET.payoutTimingLabel}
+              toneOverride="onPrimary"
+            />
+          </Row>
+          <T size={30} bold color={c.onPrimary}>
+            {money(MOCK_RIDER_WALLET.todayEarnedMinor)}
+          </T>
+          <T size={12} color={c.primarySoft}>
+            Tap to view breakdown & JazzCash COD settlement
+          </T>
+        </Panel>
+      </Pressable>
+
+      {/* Deposit limit card */}
+      <Pressable
+        accessibilityRole="button"
+        onPress={() => go('Earnings', true)}
+        style={({ pressed }) => ({ opacity: pressed ? 0.88 : 1 })}
+      >
+        <Panel variant="warm">
+          <Row nowrap>
+            <View style={{ gap: 2 }}>
+              <Sub size={12}>Security deposit limit</Sub>
+              <T size={18} bold color={c.text}>
+                {money(MOCK_RIDER_WALLET.depositTotalMinor)}
               </T>
-              <View
-                style={{
-                  backgroundColor: c.onPrimary,
-                  paddingHorizontal: 10,
-                  paddingVertical: 3,
-                  borderRadius: 999,
-                }}
-              >
-                <T size={12} semibold color={c.primary}>
-                  {MOCK_RIDER_WALLET.payoutTimingLabel}
-                </T>
-              </View>
-            </Row>
-            <T size={28} bold color={c.onPrimary}>
-              {money(MOCK_RIDER_WALLET.todayEarnedMinor)}
-            </T>
-            <T size={12} color={c.primarySoft}>
-              Tap to view breakdown & JazzCash COD settlement
-            </T>
-          </Panel>
-        </Pressable>
+            </View>
+            <ChevronRight size={18} color={c.textSecondary} />
+          </Row>
+          <ProgressBar ratio={depositRatio} />
+          <Sub size={12}>
+            {money(MOCK_RIDER_WALLET.depositInUseMinor)} in use ·{' '}
+            {money(MOCK_RIDER_WALLET.depositFreeMinor)} free
+          </Sub>
+        </Panel>
+      </Pressable>
 
-        {/* Deposit limit mini-card */}
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => go('Earnings', true)}
-          style={({ pressed }) => ({ opacity: pressed ? 0.85 : 1 })}
-        >
-          <Panel variant="tint">
-            <Row nowrap>
-              <View style={{ gap: 2 }}>
-                <Sub size={12}>Security deposit limit</Sub>
-                <T size={16} semibold color={c.text}>
-                  {money(MOCK_RIDER_WALLET.depositTotalMinor)}
-                </T>
-              </View>
-              <ChevronRight size={18} color={c.textSecondary} />
-            </Row>
-            <ProgressBar ratio={depositRatio} />
-            <Sub size={12}>
-              {money(MOCK_RIDER_WALLET.depositInUseMinor)} in use •{' '}
-              {money(MOCK_RIDER_WALLET.depositFreeMinor)} free
-            </Sub>
-          </Panel>
-        </Pressable>
-      </View>
-
-      {/* Active batch card OR Waiting for batch empty state */}
-      {hasActiveBatch ? (
+      {/* Active batch OR Waiting for batch empty state with illustration */}
+      {me.online && hasActiveBatch ? (
         <Panel variant="white">
           <Row nowrap>
             <View style={{ gap: 2 }}>
@@ -387,9 +400,9 @@ export function Home() {
         </Panel>
       ) : (
         <EmptyState
-          icon={Bike}
+          illustration={illustrations.emptyWaiting}
           title="Waiting for batch"
-          description="You will be matched with a 5–10 order batch inside your Lahore zone."
+          description="Go online to receive 5–10 order batches inside your Lahore zone."
           actionTitle="View sample batch offer"
           onAction={() => go('Batch offer')}
         />
@@ -428,7 +441,7 @@ export function Deliveries() {
         on={(query) => patch({ query })}
       />
 
-      {/* Filter pills row */}
+      {/* Filter pills row (selected = orange) */}
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
@@ -484,12 +497,13 @@ export function Deliveries() {
 
       {!results.length ? (
         <EmptyState
+          illustration={illustrations.emptyOrders}
           icon={Package}
           title="No orders yet"
           description={
             q || status !== 'All'
-              ? 'Try clearing your search or filter.'
-              : 'Create your first Lahore delivery order to book a rider.'
+              ? 'No orders match this filter. Clear filters to see all orders.'
+              : 'Create your first Lahore delivery order and print a parcel label.'
           }
           actionTitle={seller ? 'Create order' : 'Open batch route'}
           onAction={() => (seller ? startBooking() : go('Batch route'))}
@@ -519,7 +533,7 @@ export function Finance() {
   const done = data.jobs.filter((j) => j.status === 'Delivered');
   const { pending } = balances(done);
 
-  // RIDER WALLET (Exact match to Reference Image 4 + deposit top-up & history)
+  // RIDER WALLET
   if (rider) {
     const depositRatio =
       MOCK_RIDER_WALLET.depositInUseMinor /
@@ -532,26 +546,24 @@ export function Finance() {
         {/* Card 1: Security deposit */}
         <Panel variant="tint">
           <Sub size={13}>Security deposit</Sub>
-          <T size={28} bold color={c.text}>
+          <T size={30} bold color={c.text}>
             {money(MOCK_RIDER_WALLET.depositTotalMinor)}
           </T>
           <ProgressBar ratio={depositRatio} />
-          <Row nowrap>
-            <T size={13} color={c.text}>
-              {money(MOCK_RIDER_WALLET.depositInUseMinor)} in use •{' '}
-              {money(MOCK_RIDER_WALLET.depositFreeMinor)} free
-            </T>
-          </Row>
+          <T size={13} color={c.text}>
+            {money(MOCK_RIDER_WALLET.depositInUseMinor)} in use ·{' '}
+            {money(MOCK_RIDER_WALLET.depositFreeMinor)} free
+          </T>
           <B
             kind="outline"
             title="Top up deposit"
-            icon={<Plus size={16} color={c.primary} />}
+            icon={<Plus size={16} color={c.primaryPressed} />}
             on={() => setPaySheet('topup')}
           />
         </Panel>
 
         {/* Card 2: Today's earnings breakdown */}
-        <Panel variant="tint">
+        <Panel variant="warm">
           <Row nowrap>
             <T size={15} semibold color={c.text}>
               Today you earned {money(MOCK_RIDER_WALLET.todayEarnedMinor)}
@@ -582,7 +594,18 @@ export function Finance() {
                     borderColor: c.border,
                   }}
                 >
-                  <Icon size={20} color={c.primary} />
+                  <View
+                    style={{
+                      width: 34,
+                      height: 34,
+                      borderRadius: 10,
+                      backgroundColor: c.primarySoft,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <Icon size={18} color={c.primaryPressed} />
+                  </View>
                   <View style={{ flex: 1 }}>
                     <T size={14} color={c.text}>
                       {row.label}
@@ -598,12 +621,12 @@ export function Finance() {
         </Panel>
 
         {/* Card 3: Black Cash to transfer card */}
-        <Panel variant="black" padding={20}>
+        <Panel variant="black" pattern padding={20}>
           <View style={{ alignItems: 'center', gap: 6 }}>
-            <T size={13} color="#A1A1AA">
+            <T size={13} color={c.blackCardMuted}>
               Cash to transfer
             </T>
-            <T size={28} bold color={c.white}>
+            <T size={30} bold color={c.white}>
               {cashTransferred
                 ? 'PKR 0'
                 : money(MOCK_RIDER_WALLET.cashToTransferMinor)}
@@ -643,7 +666,7 @@ export function Finance() {
                   <Sub size={12}>{tx.subtitle}</Sub>
                 </View>
                 <View style={{ alignItems: 'flex-end', gap: 4 }}>
-                  <T size={15} semibold>
+                  <T size={16} semibold>
                     {money(tx.amountMinor)}
                   </T>
                   <StatusPill value={tx.status} />
@@ -653,7 +676,6 @@ export function Finance() {
           </Panel>
         </View>
 
-        {/* Payment confirmation bottom sheet */}
         <Sheet open={!!paySheet} close={() => setPaySheet(null)}>
           <H>
             {paySheet === 'topup'
@@ -687,18 +709,20 @@ export function Finance() {
     );
   }
 
-  // SELLER WALLET (Balance card, Weekly invoice card, Payout history)
+  // SELLER WALLET
   const codBalanceMinor =
-    pending > 0 ? pending : MOCK_SELLER_DASHBOARD.codToReceiveMinor;
+    !data.me.id.startsWith('preview-') && pending > 0
+      ? pending
+      : MOCK_SELLER_DASHBOARD.codToReceiveMinor;
 
   return (
     <View style={{ gap: 20 }}>
-      {/* Balance hero card */}
-      <Panel variant="primary" padding={20}>
+      {/* Orange COD balance hero card */}
+      <Panel variant="primary" pattern padding={20}>
         <T size={13} color={c.primarySoft}>
           COD balance to receive
         </T>
-        <T size={28} bold color={c.onPrimary}>
+        <T size={30} bold color={c.onPrimary}>
           {money(codBalanceMinor)}
         </T>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
@@ -709,11 +733,22 @@ export function Finance() {
         </View>
       </Panel>
 
-      {/* Weekly invoice card (docs/Abdullah.md §9 — combined fee only) */}
-      <Panel variant="tint">
+      {/* Weekly invoice card (combined delivery & system fees only) */}
+      <Panel variant="warm">
         <Row nowrap>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            <FileText size={18} color={c.primary} />
+            <View
+              style={{
+                width: 34,
+                height: 34,
+                borderRadius: 10,
+                backgroundColor: c.primarySoft,
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <FileText size={18} color={c.primaryPressed} />
+            </View>
             <T size={16} semibold>
               Weekly invoice
             </T>
@@ -734,7 +769,7 @@ export function Finance() {
             flexDirection: 'row',
             alignItems: 'center',
             justifyContent: 'space-between',
-            paddingTop: 8,
+            paddingTop: 10,
             borderTopWidth: 1,
             borderColor: c.border,
           }}
@@ -759,20 +794,29 @@ export function Finance() {
         </View>
       </Panel>
 
-      <B
-        title="Manage payout bank account"
-        kind="outline"
-        on={() => {
-          patch({ f: {} });
-          go('Bank details');
-        }}
-      />
+      {/* Manage payout bank account row */}
+      <Panel variant="white" padding={12}>
+        <ActionLine
+          icon={Landmark}
+          title="Manage payout bank account"
+          detail={
+            data.me.profile.Bank
+              ? `Connected • ${data.me.profile.Bank}`
+              : 'Add JazzCash, Easypaisa or bank IBAN'
+          }
+          on={() => {
+            patch({ f: {} });
+            go('Bank details');
+          }}
+        />
+      </Panel>
 
       {/* Payout history */}
       <View style={{ gap: 10 }}>
         <H>Payout history</H>
         {!data.jobs.length ? (
           <EmptyState
+            illustration={illustrations.emptyOrders}
             title="No payouts yet"
             description="Completed COD orders appear here once scheduled for settlement."
           />
@@ -788,7 +832,7 @@ export function Finance() {
                   alignItems: 'center',
                   gap: 12,
                   padding: 16,
-                  backgroundColor: pressed ? c.surface : c.card,
+                  backgroundColor: pressed ? c.primaryTintBg : c.card,
                   borderTopWidth: idx === 0 ? 0 : 1,
                   borderColor: c.border,
                 })}
@@ -800,7 +844,7 @@ export function Finance() {
                   <Sub size={12}>{date(j.created)}</Sub>
                 </View>
                 <View style={{ alignItems: 'flex-end', gap: 4 }}>
-                  <T size={15} semibold>
+                  <T size={16} semibold>
                     {j.cod ? money(j.cod) : 'Prepaid'}
                   </T>
                   <StatusPill value={j.cash} />
@@ -967,8 +1011,9 @@ export function Delivery() {
   if (!j) {
     return (
       <EmptyState
+        illustration={illustrations.emptyOrders}
         title="Order not found"
-        description="Return to Orders to pick a delivery."
+        description="Return to Orders to select a delivery."
         actionTitle="Back to orders"
         onAction={() => go('Deliveries', true)}
       />
@@ -985,7 +1030,6 @@ export function Delivery() {
 
   return (
     <View style={{ gap: 16 }}>
-      {/* Header row */}
       <Row nowrap>
         <View style={{ gap: 2 }}>
           <T size={22} bold>
@@ -996,7 +1040,6 @@ export function Delivery() {
         <StatusPill value={j.status} />
       </Row>
 
-      {/* Searching / Retry banners */}
       {i === 2 && (
         <Panel variant="tint">
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
@@ -1015,7 +1058,6 @@ export function Delivery() {
         />
       )}
 
-      {/* Map when active */}
       {active(j) && <RouteMap j={j} />}
 
       {/* Order status timeline */}
@@ -1048,7 +1090,7 @@ export function Delivery() {
               <B
                 kind="outline"
                 title="Call customer"
-                icon={<Phone size={16} color={c.primary} />}
+                icon={<Phone size={16} color={c.primaryPressed} />}
                 on={() =>
                   patch({
                     message: `Calling ${d['Customer name']} (${d['Customer phone']})`,
@@ -1060,7 +1102,7 @@ export function Delivery() {
         )}
       </Panel>
 
-      {/* Amount card */}
+      {/* Amount card tinted (never shows rider pay split to seller) */}
       <Panel variant="tint">
         <H>Amount</H>
         <Row nowrap>
@@ -1123,7 +1165,7 @@ export function Delivery() {
               borderRadius: 12,
               backgroundColor: c.inputFill,
               borderWidth: 1,
-              borderColor: c.border,
+              borderColor: c.inputBorder,
             }}
           >
             <View style={{ flex: 1 }}>
@@ -1134,13 +1176,12 @@ export function Delivery() {
             {copied ? (
               <Check size={18} color={c.success} />
             ) : (
-              <Copy size={18} color={c.primary} />
+              <Copy size={18} color={c.primaryPressed} />
             )}
           </Pressable>
         </Panel>
       )}
 
-      {/* Rider failure report shortcut */}
       {rider && i >= 7 && i <= 9 && (
         <Panel variant="white">
           <H>Report delivery issue</H>
@@ -1159,12 +1200,11 @@ export function Delivery() {
         </Panel>
       )}
 
-      {/* Support & cancel */}
       <View style={{ gap: 10 }}>
         <B
           title="Report an issue"
           kind="outline"
-          icon={<ShieldCheck size={16} color={c.primary} />}
+          icon={<ShieldCheck size={16} color={c.primaryPressed} />}
           on={() => go('Support')}
         />
         {!rider && i < 5 && (

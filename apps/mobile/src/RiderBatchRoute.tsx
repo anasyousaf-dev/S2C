@@ -7,7 +7,7 @@ import {
   AlertCircle,
 } from 'lucide-react-native';
 import { money } from '@s2c/shared';
-import { City } from './City';
+import { MapPanel } from './City';
 import { MOCK_RIDER_BATCH } from './mockUi';
 import { useApp, openStop, patch } from './store';
 import { B, H, Row, StatusPill, Sub, T, useTheme } from './ui';
@@ -22,7 +22,6 @@ export function RiderBatchRoute() {
 
   return (
     <View style={{ gap: 16 }}>
-      {/* Top context row matching Reference Image 2 */}
       <Row nowrap>
         <T size={14} semibold color={c.text}>
           S2C • Rider Batch Route
@@ -33,8 +32,8 @@ export function RiderBatchRoute() {
         </View>
       </Row>
 
-      {/* Flat light-grey map area with violet route line and numbered pins */}
-      <City scene="batch" stops={batchStops} />
+      {/* Rich warm flat cartographic map with orange route line & stop states */}
+      <MapPanel scene="batch" stops={batchStops} />
 
       {/* Batch summary */}
       <View
@@ -72,19 +71,18 @@ export function RiderBatchRoute() {
                 alignItems: 'center',
                 gap: 12,
                 padding: 14,
-                borderRadius: 12,
-                backgroundColor: isNext ? c.surface : c.card,
+                borderRadius: 14,
+                backgroundColor: isNext ? c.primaryTintBg : c.card,
                 borderWidth: isNext ? 1.5 : 1,
                 borderColor: isNext ? c.primary : c.border,
-                opacity: pressed ? 0.8 : 1,
+                opacity: pressed ? 0.85 : 1,
               })}
             >
-              {/* Leading stop indicator */}
               {isDone ? (
                 <View
                   style={{
-                    width: 26,
-                    height: 26,
+                    width: 28,
+                    height: 28,
                     borderRadius: 999,
                     backgroundColor: c.success,
                     alignItems: 'center',
@@ -96,19 +94,21 @@ export function RiderBatchRoute() {
               ) : isNext ? (
                 <View
                   style={{
-                    width: 26,
-                    height: 26,
+                    width: 28,
+                    height: 28,
+                    borderRadius: 999,
+                    backgroundColor: c.primarySoft,
                     alignItems: 'center',
                     justifyContent: 'center',
                   }}
                 >
-                  <MapPin size={22} color={c.primary} />
+                  <MapPin size={17} color={c.primaryPressed} />
                 </View>
               ) : isFailed ? (
                 <View
                   style={{
-                    width: 26,
-                    height: 26,
+                    width: 28,
+                    height: 28,
                     borderRadius: 999,
                     backgroundColor: c.dangerSoft,
                     alignItems: 'center',
@@ -120,8 +120,8 @@ export function RiderBatchRoute() {
               ) : (
                 <View
                   style={{
-                    width: 26,
-                    height: 26,
+                    width: 28,
+                    height: 28,
                     borderRadius: 999,
                     borderWidth: 1.5,
                     borderColor: c.textSecondary,
@@ -135,7 +135,6 @@ export function RiderBatchRoute() {
                 </View>
               )}
 
-              {/* Middle copy */}
               <View style={{ flex: 1, gap: 2 }}>
                 {isNext ? (
                   <>
@@ -159,7 +158,6 @@ export function RiderBatchRoute() {
                 )}
               </View>
 
-              {/* Trailing time or COD pill */}
               {isNext ? (
                 <StatusPill
                   value={`COD ${money(stop.codMinor)}`}
@@ -196,7 +194,7 @@ export function RiderBatchRoute() {
           <B
             kind="outline"
             title="Call customer"
-            icon={<Phone size={17} color={c.primary} />}
+            icon={<Phone size={17} color={c.primaryPressed} />}
             on={() => {
               if (!nextStop) return;
               patch({

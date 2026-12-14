@@ -168,8 +168,7 @@ export function startBooking() {
   go('New Delivery');
 }
 
-export function toggleTheme() {
-  const next = get().themeMode === 'Dark' ? 'Light' : 'Dark';
+export function setThemeMode(next: 'Light' | 'Dark') {
   const currentData = get().data;
   patch({
     themeMode: next,
@@ -185,6 +184,10 @@ export function toggleTheme() {
         }
       : {}),
   });
+}
+
+export function toggleTheme() {
+  setThemeMode(get().themeMode === 'Dark' ? 'Light' : 'Dark');
 }
 
 function buildPreviewSnapshot(role: 'Seller' | 'Rider'): Snapshot {

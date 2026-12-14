@@ -1,14 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { View, Keyboard, Pressable } from 'react-native';
-import {
-  Store,
-  Bike,
-  ShieldCheck,
-  UserRound,
-  KeyRound,
-} from 'lucide-react-native';
+import { Image } from 'expo-image';
+import { Store, Bike, KeyRound, ShieldCheck } from 'lucide-react-native';
 import { phone, type Fields } from '@s2c/shared';
 import { Welcome, Roles } from './Welcome';
+import { illustrations } from './illustrations';
+import { LAHORE_ZONES } from './mockUi';
 import {
   B,
   Sub,
@@ -17,12 +14,14 @@ import {
   OtpBoxes,
   Select,
   Panel,
+  HeroBanner,
   useTheme,
   T,
 } from './ui';
 import {
   api,
   go,
+  back,
   field,
   patch,
   useApp,
@@ -32,6 +31,12 @@ import {
 } from './store';
 
 const VEHICLE_TYPES = ['Motorcycle', 'Bicycle', 'Car', 'Loader'];
+
+function maskPhone(raw?: string) {
+  const digits = (raw || '03001234567').replace(/\D/g, '');
+  if (digits.length < 7) return raw || '0300 •••• 567';
+  return `${digits.slice(0, 4)} •••• ${digits.slice(-3)}`;
+}
 
 export function Auth() {
   const c = useTheme();
@@ -87,18 +92,21 @@ export function Auth() {
       if (!f.Password?.trim()) errs.Password = 'Create a password.';
       else if (f.Password.length < 8)
         errs.Password = 'Password must be at least 8 characters.';
-      if (rider && !f.Vehicle?.trim()) {
-        errs.Vehicle = 'Select your vehicle type.';
-      }
-      if (!rider && !f.Business?.trim()) {
-        errs.Business = 'Enter your store or company name.';
+      if (rider) {
+        if (!f.Vehicle?.trim()) errs.Vehicle = 'Select your vehicle type.';
+        if (!f.Zone?.trim()) errs.Zone = 'Select your Lahore zone.';
+      } else {
+        if (!f.Business?.trim())
+          errs.Business = 'Enter your store or company name.';
+        if (!f['Pickup address']?.trim())
+          errs['Pickup address'] = 'Enter your Lahore pickup address.';
       }
       if (f.Terms !== 'Yes') {
         errs.Terms = 'Please agree to the terms to continue.';
       }
     } else if (verify) {
-      if (!f.OTP || f.OTP.length < 4) {
-        errs.OTP = 'Enter the verification code sent to your phone.';
+      if (!f.OTP || f.OTP.length < 6) {
+        errs.OTP = 'Enter the 6-digit verification code.';
       }
       if (f.flow === 'Reset' && (!f.Password || f.Password.length < 8)) {
         errs.Password = 'Choose a new password with at least 8 characters.';
@@ -161,17 +169,22 @@ export function Auth() {
   const otpInvalid = verify && (!!fieldErrors.OTP || !!error);
 
   return (
-    <View style={{ gap: 20 }}>
-      {login ? (
-        <View style={{ gap: 16 }}>
+    <View style={{ gap: 18 }}>
+      {login && (
+        <>
+          <HeroBanner
+            source={illustrations.signinBanner}
+            height={176}
+            alt="Motorbike delivery rider cruising down a Lahore street with orange delivery box"
+          />
           <View style={{ gap: 4 }}>
             <T bold size={22}>
               Sign in
             </T>
             <Sub size={14}>
               {rider
-                ? 'Access your Lahore delivery batches and wallet.'
-                : 'Manage orders, labels and COD payouts.'}
+                ? 'Access your Lahore delivery batches and daily wallet.'
+                : 'Manage orders, parcel labels and COD payouts.'}
             </Sub>
           </View>
           <View
@@ -182,7 +195,7 @@ export function Auth() {
               backgroundColor: c.inputFill,
               borderRadius: 12,
               borderWidth: 1,
-              borderColor: c.border,
+              borderColor: c.inputBorder,
             }}
           >
             {(['Seller', 'Rider'] as const).map((roleOption) => {
@@ -224,8 +237,59 @@ export function Auth() {
               );
             })}
           </View>
+        </>
+      )}
+
+      {register && (
+        <>
+          <HeroBanner
+            source={illustrations.registerBanner}
+            height={164}
+            alt="Small shop owner packing cardboard parcels at a Lahore store counter"
+          />
+          <View style={{ gap: 4 }}>
+            <T size={22} bold>
+              {`${f.Role || 'Seller'} registration`}
+            </T>
+            <Sub size={14}>
+              Create your S2C account to start delivering in Lahore.
+            </Sub>
+          </View>
+        </>
+      )}
+
+      {verify && (
+        <View style={{ alignItems: 'center', gap: 12 }}>
+          <View
+            style={{
+              width: 196,
+              height: 150,
+              borderRadius: 20,
+              overflow: 'hidden',
+              borderWidth: 1,
+              borderColor: c.border,
+              backgroundColor: c.primaryTintBg,
+            }}
+          >
+            <Image
+              source={illustrations.otpIllustration}
+              contentFit="contain"
+              accessibilityLabel="Hand holding smartphone receiving verification code"
+              style={{ width: '100%', height: '100%' }}
+            />
+          </View>
+          <View style={{ alignItems: 'center', gap: 4 }}>
+            <T size={22} bold align="center">
+              Verify your phone
+            </T>
+            <Sub size={14} align="center">
+              Enter the 6-digit code sent to {maskPhone(f.Phone)}
+            </Sub>
+          </View>
         </View>
-      ) : (
+      )}
+
+      {page === 'Reset password' && (
         <View style={{ gap: 10 }}>
           <View
             style={{
@@ -237,28 +301,14 @@ export function Auth() {
               justifyContent: 'center',
             }}
           >
-            {verify ? (
-              <ShieldCheck color={c.primary} size={22} />
-            ) : register ? (
-              <UserRound color={c.primary} size={22} />
-            ) : (
-              <KeyRound color={c.primary} size={22} />
-            )}
+            <KeyRound color={c.primaryPressed} size={22} />
           </View>
           <View style={{ gap: 4 }}>
             <T size={22} bold>
-              {verify
-                ? 'Verify phone number'
-                : register
-                  ? `${f.Role || 'Seller'} registration`
-                  : 'Reset password'}
+              Reset password
             </T>
             <Sub size={14}>
-              {verify
-                ? `Enter the 6-digit code sent to ${f.Phone || 'your phone'}.`
-                : register
-                  ? 'Create your S2C account to get started in Lahore.'
-                  : 'Enter your phone number to receive a verification code.'}
+              Enter your registered phone number to receive a verification code.
             </Sub>
           </View>
         </View>
@@ -269,12 +319,14 @@ export function Auth() {
           <>
             <Input
               label="Phone"
+              variant="auth"
               value={f.Phone || ''}
               errorText={fieldErrors.Phone}
               on={(v) => updateField('Phone', v)}
             />
             <Input
               label="Password"
+              variant="auth"
               value={f.Password || ''}
               errorText={fieldErrors.Password}
               on={(v) => updateField('Password', v)}
@@ -286,43 +338,65 @@ export function Auth() {
           <>
             <Input
               label="Name"
+              variant="auth"
               value={f.Name || ''}
               errorText={fieldErrors.Name}
               on={(v) => updateField('Name', v)}
             />
             <Input
               label="Phone"
+              variant="auth"
               value={f.Phone || ''}
               errorText={fieldErrors.Phone}
               on={(v) => updateField('Phone', v)}
             />
             <Input
               label="Password"
+              variant="auth"
               value={f.Password || ''}
               errorText={fieldErrors.Password}
               on={(v) => updateField('Password', v)}
             />
             {rider ? (
-              <View style={{ gap: 6 }}>
-                <T size={14} semibold>
-                  Vehicle type
-                </T>
-                <Select
-                  label="Vehicle"
-                  value={f.Vehicle || ''}
-                  values={VEHICLE_TYPES}
-                  on={(v) => updateField('Vehicle', v)}
-                />
-                {fieldErrors.Vehicle ? (
-                  <T size={12} color={c.danger}>
-                    {fieldErrors.Vehicle}
+              <>
+                <View style={{ gap: 6 }}>
+                  <T size={14} semibold>
+                    Vehicle type
                   </T>
-                ) : null}
-              </View>
+                  <Select
+                    label="Vehicle"
+                    value={f.Vehicle || ''}
+                    values={VEHICLE_TYPES}
+                    on={(v) => updateField('Vehicle', v)}
+                  />
+                  {fieldErrors.Vehicle ? (
+                    <T size={12} color={c.danger}>
+                      {fieldErrors.Vehicle}
+                    </T>
+                  ) : null}
+                </View>
+                <View style={{ gap: 6 }}>
+                  <T size={14} semibold>
+                    City zone
+                  </T>
+                  <Select
+                    label="Zone"
+                    value={f.Zone || ''}
+                    values={[...LAHORE_ZONES]}
+                    on={(v) => updateField('Zone', v)}
+                  />
+                  {fieldErrors.Zone ? (
+                    <T size={12} color={c.danger}>
+                      {fieldErrors.Zone}
+                    </T>
+                  ) : null}
+                </View>
+              </>
             ) : (
               <>
                 <Input
-                  label="Business"
+                  label="Business name"
+                  variant="auth"
                   placeholder="Zainab Store"
                   value={f.Business || ''}
                   errorText={fieldErrors.Business}
@@ -330,8 +404,10 @@ export function Auth() {
                 />
                 <Input
                   label="Pickup address"
+                  variant="auth"
                   placeholder="123 Gulberg III, Lahore"
                   value={f['Pickup address'] || ''}
+                  errorText={fieldErrors['Pickup address']}
                   on={(v) => updateField('Pickup address', v)}
                 />
               </>
@@ -342,6 +418,20 @@ export function Auth() {
                 checked={f.Terms === 'Yes'}
                 on={(v) => updateField('Terms', v ? 'Yes' : 'No')}
               />
+              <View
+                style={{ flexDirection: 'row', gap: 12, paddingStart: 30 }}
+              >
+                <B
+                  kind="link"
+                  title="Terms"
+                  on={() => go('Terms and conditions')}
+                />
+                <B
+                  kind="link"
+                  title="Privacy policy"
+                  on={() => go('Privacy policy')}
+                />
+              </View>
               {fieldErrors.Terms ? (
                 <T size={12} color={c.danger}>
                   {fieldErrors.Terms}
@@ -366,12 +456,20 @@ export function Auth() {
             {f.flow === 'Reset' && (
               <Input
                 label="Password"
+                variant="auth"
                 value={f.Password || ''}
                 errorText={fieldErrors.Password}
                 on={(v) => updateField('Password', v)}
               />
             )}
-            <View style={{ alignItems: 'center' }}>
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+              }}
+            >
               {resendSeconds > 0 ? (
                 <Sub size={13}>Resend code in {resendSeconds}s</Sub>
               ) : (
@@ -391,6 +489,7 @@ export function Auth() {
                   }}
                 />
               )}
+              <B kind="link" title="Change number" on={() => back()} />
             </View>
           </>
         )}
@@ -398,6 +497,7 @@ export function Auth() {
         {page === 'Reset password' && (
           <Input
             label="Phone"
+            variant="auth"
             value={f.Phone || ''}
             errorText={fieldErrors.Phone}
             on={(v) => updateField('Phone', v)}
@@ -417,8 +517,36 @@ export function Auth() {
         />
       </Panel>
 
+      {verify && (
+        <Panel variant="warm">
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+            <View
+              style={{
+                width: 38,
+                height: 38,
+                borderRadius: 10,
+                backgroundColor: c.primarySoft,
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <ShieldCheck size={18} color={c.primaryPressed} />
+            </View>
+            <View style={{ flex: 1, gap: 2 }}>
+              <T size={14} semibold color={c.text}>
+                WhatsApp & SMS security
+              </T>
+              <Sub size={12}>
+                Verification codes expire after 2 minutes. Never share your code
+                with anyone.
+              </Sub>
+            </View>
+          </View>
+        </Panel>
+      )}
+
       {login && (
-        <View style={{ gap: 8, alignItems: 'center' }}>
+        <View style={{ gap: 6, alignItems: 'center' }}>
           <View
             style={{
               flexDirection: 'row',

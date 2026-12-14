@@ -49,7 +49,7 @@ export function ActionLine({
           justifyContent: 'center',
         }}
       >
-        <Icon size={18} color={danger ? c.danger : c.primary} />
+        <Icon size={18} color={danger ? c.danger : c.primaryPressed} />
       </View>
       <View style={{ flex: 1, gap: 2 }}>
         <T size={15} semibold color={danger ? c.danger : c.text}>
@@ -143,7 +143,7 @@ export function Stops({
                   {detail}
                 </T>
               )}
-              <T size={14} semibold color={!address ? c.primary : c.text}>
+              <T size={14} semibold color={!address ? c.primaryPressed : c.text}>
                 {address || (i ? 'Delivery address' : 'Pickup address')}
               </T>
             </View>
@@ -178,7 +178,7 @@ export function TripTypes({
               gap: 12,
               alignItems: 'center',
               padding: 14,
-              backgroundColor: selected ? c.surface : c.card,
+              backgroundColor: selected ? c.primaryTintBg : c.card,
               borderRadius: 16,
               borderWidth: 1,
               borderColor: selected ? c.primary : c.border,
@@ -196,9 +196,15 @@ export function TripTypes({
               }}
             >
               {i ? (
-                <Clock3 size={20} color={selected ? c.onPrimary : c.primary} />
+                <Clock3
+                  size={20}
+                  color={selected ? c.onPrimary : c.primaryPressed}
+                />
               ) : (
-                <Zap size={20} color={selected ? c.onPrimary : c.primary} />
+                <Zap
+                  size={20}
+                  color={selected ? c.onPrimary : c.primaryPressed}
+                />
               )}
             </View>
             <View style={{ flex: 1, gap: 2 }}>
@@ -215,7 +221,7 @@ export function TripTypes({
                 height: 20,
                 borderRadius: 999,
                 borderWidth: selected ? 6 : 1.5,
-                borderColor: selected ? c.primary : c.border,
+                borderColor: selected ? c.primary : c.inputBorder,
                 backgroundColor: c.card,
               }}
             />

@@ -17,6 +17,7 @@ import { ActionLine } from './TripTools';
 import PinPicker from './PinPicker';
 import { Confirm } from './Operations';
 import { MOCK_RIDER_DOCUMENTS } from './mockUi';
+import { illustrations } from './illustrations';
 import {
   B,
   H,
@@ -43,6 +44,7 @@ import {
   mock,
   openJob,
   required,
+  setThemeMode,
 } from './store';
 
 const actions = {
@@ -79,44 +81,20 @@ function Setting({
 
 export function Profile() {
   const c = useTheme();
-  const { data, page, f, id } = useApp();
+  const { data, page, f, id, themeMode } = useApp();
   if (!data) return null;
   const { me, notices, issues } = data;
   const rider = me.role === 'Rider';
 
   if (page === 'Notifications') {
-    const displayNotices =
-      notices.length > 0
-        ? notices.map((n) => ({
-            id: n.id,
-            title: n.message,
-            time: 'Just now',
-            read: n.read,
-            job: n.job,
-          }))
-        : [
-            {
-              id: 'n-1',
-              title: 'Batch 1042 assigned to Rider Ahmed',
-              time: '12 min ago',
-              read: false,
-              job: undefined,
-            },
-            {
-              id: 'n-2',
-              title: 'Order #10234 delivered with OTP proof',
-              time: '38 min ago',
-              read: false,
-              job: undefined,
-            },
-            {
-              id: 'n-3',
-              title: 'Weekly invoice ready for Mon–Sun cycle',
-              time: 'Yesterday',
-              read: true,
-              job: undefined,
-            },
-          ];
+    const displayNotices = notices.map((n) => ({
+      id: n.id,
+      title: n.message,
+      body: n.job ? `Order ${n.job} • Lahore zone update` : 'S2C operations update',
+      time: 'Just now',
+      read: n.read,
+      job: n.job,
+    }));
 
     return (
       <View style={{ gap: 16 }}>
@@ -133,9 +111,10 @@ export function Profile() {
         </Row>
         {!displayNotices.length ? (
           <EmptyState
+            illustration={illustrations.emptyNotifications}
             icon={Bell}
-            title="No notifications yet"
-            description="Order, batch and payout updates will appear here."
+            title="You’re all caught up"
+            description="Order status, batch assignments and COD payout alerts appear here."
           />
         ) : (
           <Panel variant="white" padding={0}>
@@ -151,7 +130,7 @@ export function Profile() {
                   alignItems: 'center',
                   gap: 12,
                   padding: 16,
-                  backgroundColor: pressed ? c.surface : c.card,
+                  backgroundColor: pressed ? c.primaryTintBg : c.card,
                   borderTopWidth: idx === 0 ? 0 : 1,
                   borderColor: c.border,
                 })}
@@ -166,13 +145,15 @@ export function Profile() {
                     justifyContent: 'center',
                   }}
                 >
-                  <Bell size={18} color={c.primary} />
+                  <Bell size={18} color={c.primaryPressed} />
                 </View>
                 <View style={{ flex: 1, gap: 2 }}>
                   <T size={14} semibold={!n.read}>
                     {n.title}
                   </T>
-                  <Sub size={12}>{n.time}</Sub>
+                  <Sub size={12}>
+                    {n.body} • {n.time}
+                  </Sub>
                 </View>
                 {!n.read && (
                   <View
@@ -208,14 +189,14 @@ export function Profile() {
                 justifyContent: 'center',
               }}
             >
-              <Headset color={c.primary} size={20} />
+              <Headset color={c.primaryPressed} size={20} />
             </View>
             <View style={{ flex: 1, gap: 2 }}>
               <T bold size={16}>
                 How can we help?
               </T>
               {id ? (
-                <T size={12} semibold color={c.primary}>
+                <T size={12} semibold color={c.primaryPressed}>
                   Order • {id}
                 </T>
               ) : (
@@ -305,7 +286,7 @@ export function Profile() {
         <Panel variant="tint">
           <Row nowrap>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <MapPin size={18} color={c.primary} />
+              <MapPin size={18} color={c.primaryPressed} />
               <T semibold size={15}>
                 Primary pickup
               </T>
@@ -379,7 +360,7 @@ export function Profile() {
   if (page === 'Bank details') {
     return (
       <View style={{ gap: 16 }}>
-        <Panel variant="primary" padding={20}>
+        <Panel variant="primary" pattern padding={20}>
           <Landmark color={c.onPrimary} size={26} />
           <T color={c.onPrimary} semibold size={16}>
             Payout account (JazzCash / Bank)
@@ -410,7 +391,9 @@ export function Profile() {
 
   const leave = (remove = false) =>
     void run(async () => {
-      await api.call(remove ? 'auth/delete' : 'auth/logout', undefined);
+      if (!me.id.startsWith('preview-')) {
+        await api.call(remove ? 'auth/delete' : 'auth/logout', undefined);
+      }
       await saveToken();
       reset();
     });
@@ -425,7 +408,7 @@ export function Profile() {
 
   return (
     <View style={{ gap: 20 }}>
-      {/* Profile header card */}
+      {/* Store / Rider header card */}
       <Panel variant="tint">
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
           <View
@@ -434,13 +417,13 @@ export function Profile() {
               height: 56,
               borderRadius: 999,
               backgroundColor: c.primarySoft,
-              borderWidth: 1,
+              borderWidth: 1.5,
               borderColor: c.primary,
               alignItems: 'center',
               justifyContent: 'center',
             }}
           >
-            <T bold color={c.primary} size={20}>
+            <T bold color={c.primaryPressed} size={20}>
               {initials}
             </T>
           </View>
@@ -458,7 +441,7 @@ export function Profile() {
         </View>
       </Panel>
 
-      {/* Seller Pickup Address OR Rider Documents Status */}
+      {/* Seller Pickup Address OR Rider Verification Documents */}
       {!rider ? (
         <Panel variant="white">
           <Row nowrap>
@@ -468,9 +451,10 @@ export function Profile() {
             <StatusPill value="Lahore" />
           </Row>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            <MapPin size={16} color={c.primary} />
+            <MapPin size={16} color={c.primaryPressed} />
             <Sub size={14}>
-              {me.profile['Pickup address'] || 'Liberty Market, Gulberg III, Lahore'}
+              {me.profile['Pickup address'] ||
+                'Liberty Market, Gulberg III, Lahore'}
             </Sub>
           </View>
         </Panel>
@@ -507,7 +491,7 @@ export function Profile() {
                       justifyContent: 'center',
                     }}
                   >
-                    <Icon size={18} color={c.primary} />
+                    <Icon size={18} color={c.primaryPressed} />
                   </View>
                   <View style={{ flex: 1, gap: 2 }}>
                     <T size={15} semibold>
@@ -550,29 +534,45 @@ export function Profile() {
         </Panel>
       </View>
 
-      {/* Preferences */}
+      {/* Preferences (Appearance Light/Dark selector lives ONLY here!) */}
       <View style={{ gap: 10 }}>
         <H>Preferences</H>
         <Panel variant="white" padding={12}>
           <Select
             label="Appearance"
-            values={['Light', 'Dark', 'System']}
-            value={me.profile.Theme || 'Light'}
-            on={(Theme) =>
-              void run(() => api.call('account/profile', { Theme }))
-            }
+            values={['Light', 'Dark']}
+            value={themeMode}
+            on={(mode) => {
+              const next = mode === 'Dark' ? 'Dark' : 'Light';
+              setThemeMode(next);
+              if (!me.id.startsWith('preview-')) {
+                void run(() => api.call('account/profile', { Theme: next }));
+              }
+            }}
           />
           <Toggle
             title="Push notifications"
             value={me.profile.Push === 'Yes'}
-            on={(v) =>
+            on={(v) => {
+              if (me.id.startsWith('preview-')) {
+                patch({
+                  data: {
+                    ...data,
+                    me: {
+                      ...me,
+                      profile: { ...me.profile, Push: v ? 'Yes' : 'No' },
+                    },
+                  },
+                });
+                return;
+              }
               void run(async () => {
                 if (v && !mock && Platform.OS === 'web') {
                   throw Error('Use the native app for notifications.');
                 }
                 await api.call('account/profile', { Push: v ? 'Yes' : 'No' });
-              })
-            }
+              });
+            }}
           />
           <Setting title="Notifications" />
         </Panel>

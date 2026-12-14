@@ -17,9 +17,9 @@ import {
   AccessibilityInfo,
   Modal,
   ScrollView,
-  Switch,
 } from 'react-native';
-import Svg, { Rect, Path, G } from 'react-native-svg';
+import { Image, type ImageProps } from 'expo-image';
+import Svg, { Rect, Path, G, Circle } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { tone } from '@s2c/design-tokens';
 import { Fields, Job, money, date, phone, point } from '@s2c/shared';
@@ -68,6 +68,7 @@ export const styles = StyleSheet.create({
     gap: 12,
     borderWidth: 1,
     borderRadius: scale.radius,
+    overflow: 'hidden',
   },
   control: {
     minHeight: scale.control,
@@ -105,7 +106,7 @@ export function T({
         fontSize: size,
         lineHeight: Math.round(size * 1.35),
         fontWeight: bold ? '700' : semibold ? '600' : '400',
-        letterSpacing: size >= 20 ? -0.3 : 0,
+        letterSpacing: size >= 22 ? -0.4 : 0,
         color: color || c.text,
         textAlign: align,
         fontVariant: ['tabular-nums'],
@@ -119,9 +120,10 @@ export function T({
 export function Sub({
   children,
   size = 13,
-}: Children & { size?: number }) {
+  align,
+}: Children & { size?: number; align?: 'left' | 'center' | 'right' }) {
   return (
-    <T size={size} color={useTheme().textSecondary}>
+    <T size={size} color={useTheme().textSecondary} align={align}>
       {children}
     </T>
   );
@@ -154,16 +156,39 @@ export function Row({
   );
 }
 
+function HeroDotPattern({ color }: { color: string }) {
+  const dots: [number, number][] = [];
+  for (let row = 0; row < 4; row++) {
+    for (let col = 0; col < 5; col++) {
+      dots.push([col * 16 + 8, row * 16 + 8]);
+    }
+  }
+  return (
+    <View
+      pointerEvents="none"
+      style={{ position: 'absolute', top: 10, right: 12, opacity: 0.24 }}
+    >
+      <Svg width={84} height={66} viewBox="0 0 84 66">
+        {dots.map(([cx, cy], idx) => (
+          <Circle key={idx} cx={cx} cy={cy} r={2.4} fill={color} />
+        ))}
+      </Svg>
+    </View>
+  );
+}
+
 export function Panel({
   children,
   hero = false,
   variant,
   dashed = false,
+  pattern = false,
   padding = 16,
 }: Children & {
   hero?: boolean;
-  variant?: 'white' | 'tint' | 'primary' | 'black';
+  variant?: 'white' | 'tint' | 'warm' | 'primary' | 'black';
   dashed?: boolean;
+  pattern?: boolean;
   padding?: number;
 }) {
   const c = useTheme();
@@ -174,8 +199,10 @@ export function Panel({
       : mode === 'black'
         ? c.blackCard
         : mode === 'tint'
-          ? c.surface
-          : c.card;
+          ? c.primaryTintBg
+          : mode === 'warm'
+            ? c.warmSection
+            : c.card;
   const borderColor =
     mode === 'primary'
       ? c.primary
@@ -196,7 +223,44 @@ export function Panel({
         },
       ]}
     >
+      {pattern && (
+        <HeroDotPattern
+          color={mode === 'primary' ? c.onPrimary : c.primarySoft}
+        />
+      )}
       {children}
+    </View>
+  );
+}
+
+export function HeroBanner({
+  source,
+  height = 180,
+  alt,
+  radius = scale.heroRadius,
+}: {
+  source: ImageProps['source'];
+  height?: number;
+  alt: string;
+  radius?: number;
+}) {
+  const c = useTheme();
+  return (
+    <View
+      style={{
+        borderRadius: radius,
+        overflow: 'hidden',
+        borderWidth: 1,
+        borderColor: c.border,
+        backgroundColor: c.primaryTintBg,
+      }}
+    >
+      <Image
+        source={source}
+        contentFit="cover"
+        accessibilityLabel={alt}
+        style={{ width: '100%', height }}
+      />
     </View>
   );
 }
@@ -204,19 +268,34 @@ export function Panel({
 export function BrandMark({ size = 32 }: { size?: number }) {
   const c = useTheme();
   return (
-    <Svg width={size} height={size} viewBox="0 0 100 100">
-      <G transform="translate(4 4) scale(0.92)">
-        <Path
-          fill={c.text}
-          d="M50 2L74 15L28 36C19 40 20 53 31 54L66 57L18 80L6 73V27Z"
-        />
-        <Path
-          fill={c.primary}
-          transform="rotate(180 50 50)"
-          d="M50 2L74 15L28 36C19 40 20 53 31 54L66 57L18 80L6 73V27Z"
-        />
-      </G>
-    </Svg>
+    <View
+      style={{
+        width: size,
+        height: size,
+        borderRadius: Math.round(size * 0.28),
+        backgroundColor: c.primary,
+        alignItems: 'center',
+        justifyContent: 'center',
+      }}
+    >
+      <Svg
+        width={Math.round(size * 0.68)}
+        height={Math.round(size * 0.68)}
+        viewBox="0 0 100 100"
+      >
+        <G transform="translate(4 4) scale(0.92)">
+          <Path
+            fill={c.onPrimary}
+            d="M50 2L74 15L28 36C19 40 20 53 31 54L66 57L18 80L6 73V27Z"
+          />
+          <Path
+            fill={c.primarySoft}
+            transform="rotate(180 50 50)"
+            d="M50 2L74 15L28 36C19 40 20 53 31 54L66 57L18 80L6 73V27Z"
+          />
+        </G>
+      </Svg>
+    </View>
   );
 }
 
@@ -224,14 +303,14 @@ export function Logo({ subtitle = true }: { subtitle?: boolean }) {
   const c = useTheme();
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-      <BrandMark size={30} />
+      <BrandMark size={34} />
       <View style={{ gap: 1 }}>
-        <T size={21} bold color={c.text}>
+        <T size={20} bold color={c.text}>
           S2C
         </T>
         {subtitle && (
           <T size={12} color={c.textSecondary}>
-            Lahore • Pakistan
+            Lahore, Pakistan
           </T>
         )}
       </View>
@@ -244,30 +323,34 @@ export function StatusPill({
   toneOverride,
 }: {
   value: string;
-  toneOverride?: 'success' | 'warning' | 'danger' | 'info' | 'black';
+  toneOverride?: 'success' | 'warning' | 'danger' | 'info' | 'black' | 'onPrimary';
 }) {
   const c = useTheme();
   const resolved = toneOverride || tone(value);
   const bg =
     resolved === 'black'
       ? c.blackCard
-      : resolved === 'success'
-        ? c.successSoft
-        : resolved === 'warning'
-          ? c.warningSoft
-          : resolved === 'danger'
-            ? c.dangerSoft
-            : c.primarySoft;
+      : resolved === 'onPrimary'
+        ? c.onPrimary
+        : resolved === 'success'
+          ? c.successSoft
+          : resolved === 'warning'
+            ? c.warningSoft
+            : resolved === 'danger'
+              ? c.dangerSoft
+              : c.primarySoft;
   const fg =
     resolved === 'black'
       ? c.white
-      : resolved === 'success'
-        ? c.success
-        : resolved === 'warning'
-          ? c.warning
-          : resolved === 'danger'
-            ? c.danger
-            : c.primary;
+      : resolved === 'onPrimary'
+        ? c.primaryPressed
+        : resolved === 'success'
+          ? c.success
+          : resolved === 'warning'
+            ? c.warning
+            : resolved === 'danger'
+              ? c.danger
+              : c.primaryPressed;
   return (
     <View
       style={{
@@ -380,28 +463,31 @@ export function B({
 }) {
   const c = useTheme();
   const [focus, set] = useState(false);
+  const isDisabled = disabled || busy;
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={title}
-      accessibilityState={{ disabled: disabled || busy, busy, selected }}
+      accessibilityState={{ disabled: isDisabled, busy, selected }}
       onFocus={() => set(true)}
       onBlur={() => set(false)}
-      disabled={disabled || busy}
+      disabled={isDisabled}
       onPress={on}
       style={({ pressed }) => [
         styles.control,
         {
           borderRadius: scale.controlRadius,
-          opacity: disabled ? 0.5 : pressed && kind !== 'primary' ? 0.78 : 1,
+          opacity: isDisabled && kind !== 'primary' ? 0.5 : pressed && kind !== 'primary' ? 0.78 : 1,
           minHeight: kind === 'link' ? 40 : 48,
           paddingVertical: kind === 'link' ? 6 : 12,
           paddingHorizontal: kind === 'link' ? 8 : 16,
           backgroundColor:
             kind === 'primary'
-              ? pressed
-                ? c.primaryPressed
-                : c.primary
+              ? isDisabled
+                ? c.primarySoft
+                : pressed
+                  ? c.primaryPressed
+                  : c.primary
               : kind === 'secondary'
                 ? c.primarySoft
                 : kind === 'outline' || kind === 'dangerOutline'
@@ -421,7 +507,7 @@ export function B({
     >
       {busy && (
         <ActivityIndicator
-          color={kind === 'primary' ? c.onPrimary : c.primary}
+          color={kind === 'primary' ? c.onPrimary : c.primaryPressed}
           size="small"
         />
       )}
@@ -431,10 +517,14 @@ export function B({
         semibold
         color={
           kind === 'primary'
-            ? c.onPrimary
+            ? isDisabled
+              ? c.primaryPressed
+              : c.onPrimary
             : kind === 'danger' || kind === 'dangerOutline'
               ? c.danger
-              : c.primary
+              : kind === 'outline'
+                ? c.text
+                : c.primaryPressed
         }
       >
         {title}
@@ -488,7 +578,7 @@ export function ListRow({
             justifyContent: 'center',
           }}
         >
-          <Icon size={19} color={danger ? c.danger : c.primary} />
+          <Icon size={19} color={danger ? c.danger : c.primaryPressed} />
         </View>
       )}
       <View style={{ flex: 1, gap: 2 }}>
@@ -528,6 +618,7 @@ export function Input({
   placeholder,
   errorText,
   leadingIcon,
+  variant = 'default',
 }: {
   label: string;
   value: string;
@@ -535,6 +626,7 @@ export function Input({
   placeholder?: string;
   errorText?: string;
   leadingIcon?: ReactNode;
+  variant?: 'default' | 'auth';
 }) {
   const c = useTheme();
   const [focus, set] = useState(false);
@@ -556,6 +648,7 @@ export function Input({
     'Pickup address': MapPin,
     'Delivery address': MapPin,
     Business: Building2,
+    'Business name': Building2,
     Description: Package,
     Weight,
     Bank: Landmark,
@@ -629,6 +722,8 @@ export function Input({
   const optional =
     label.endsWith('instructions') || label === 'Special handling';
 
+  const baseFill = variant === 'auth' ? c.authInputFill : c.inputFill;
+
   return (
     <View style={{ gap: 6 }}>
       <T size={14} semibold color={c.text}>
@@ -644,10 +739,10 @@ export function Input({
         style={{
           flexDirection: 'row',
           alignItems: 'center',
-          backgroundColor: focus ? c.card : c.inputFill,
+          backgroundColor: focus ? c.card : baseFill,
           borderRadius: scale.controlRadius,
           borderWidth: 1,
-          borderColor: issue ? c.danger : focus ? c.primary : c.border,
+          borderColor: issue ? c.danger : focus ? c.primary : c.inputBorder,
         }}
       >
         {leadingIcon ? (
@@ -706,6 +801,7 @@ export function Input({
             styles.control,
             {
               flex: 1,
+              minWidth: 0,
               minHeight: multi ? 84 : 48,
               fontSize: 14,
               color: c.text,
@@ -774,6 +870,7 @@ export function OtpBoxes({
   errorText?: string;
 }) {
   const c = useTheme();
+  const [focusedIdx, setFocusedIdx] = useState<number>(-1);
   const refs = useRef<(React.ComponentRef<typeof TextInput> | null)[]>([]);
   const digits = Array.from({ length }, (_, i) => value[i] || '');
 
@@ -796,48 +893,59 @@ export function OtpBoxes({
   }
 
   return (
-    <View style={{ gap: 8 }}>
+    <View style={{ gap: 8, width: '100%' }}>
       <View
         style={{
           flexDirection: 'row',
-          gap: 8,
-          justifyContent: 'space-between',
+          gap: length >= 6 ? 6 : 10,
+          width: '100%',
         }}
       >
-        {digits.map((digit, i) => (
-          <TextInput
-            key={i}
-            ref={(el) => {
-              refs.current[i] = el;
-            }}
-            accessibilityLabel={`Code digit ${i + 1}`}
-            keyboardType="number-pad"
-            maxLength={length}
-            value={digit}
-            onChangeText={(txt) => handleChange(i, txt)}
-            onKeyPress={({ nativeEvent }) => {
-              if (nativeEvent.key === 'Backspace' && !digit && i > 0) {
-                refs.current[i - 1]?.focus();
-              }
-            }}
-            style={{
-              flex: 1,
-              height: 52,
-              borderRadius: scale.controlRadius,
-              borderWidth: 1.5,
-              borderColor: invalid
-                ? c.danger
-                : digit
-                  ? c.primary
-                  : c.border,
-              backgroundColor: digit ? c.surface : c.inputFill,
-              textAlign: 'center',
-              fontSize: 20,
-              fontWeight: '700',
-              color: c.text,
-            }}
-          />
-        ))}
+        {digits.map((digit, i) => {
+          const isFocused = focusedIdx === i;
+          return (
+            <TextInput
+              key={i}
+              ref={(el) => {
+                refs.current[i] = el;
+              }}
+              accessibilityLabel={`Code digit ${i + 1}`}
+              keyboardType="number-pad"
+              maxLength={length}
+              value={digit}
+              onFocus={() => setFocusedIdx(i)}
+              onBlur={() => setFocusedIdx(-1)}
+              onChangeText={(txt) => handleChange(i, txt)}
+              onKeyPress={({ nativeEvent }) => {
+                if (nativeEvent.key === 'Backspace' && !digit && i > 0) {
+                  refs.current[i - 1]?.focus();
+                }
+              }}
+              style={{
+                flex: 1,
+                minWidth: 0,
+                height: 52,
+                paddingHorizontal: 0,
+                borderRadius: scale.controlRadius,
+                borderWidth: isFocused || invalid ? 1.5 : 1,
+                borderColor: invalid
+                  ? c.danger
+                  : isFocused || digit
+                    ? c.primary
+                    : c.inputBorder,
+                backgroundColor: isFocused
+                  ? c.card
+                  : digit
+                    ? c.primaryTintBg
+                    : c.authInputFill,
+                textAlign: 'center',
+                fontSize: 20,
+                fontWeight: '700',
+                color: c.text,
+              }}
+            />
+          );
+        })}
       </View>
       {errorText ? (
         <View accessibilityRole="alert">
@@ -884,7 +992,7 @@ export function ParcelLabelPreview({
           justifyContent: 'space-between',
         }}
       >
-        <T size={16} bold color={c.primary}>
+        <T size={16} bold color={c.primaryPressed}>
           S2C
         </T>
         <View style={{ flex: 1, alignItems: 'center', marginEnd: 28 }}>
@@ -953,7 +1061,7 @@ export function LoadingState({ rows = 3 }: { rows?: number }) {
             height: 16,
             width: (`${88 - (i % 3) * 14}%`) as `${number}%`,
             borderRadius: 8,
-            backgroundColor: c.inputFill,
+            backgroundColor: c.primaryTintBg,
           }}
         />
       ))}
@@ -961,18 +1069,21 @@ export function LoadingState({ rows = 3 }: { rows?: number }) {
   );
 }
 
+export const LoadingSkeleton = LoadingState;
 export const Skeleton = LoadingState;
 
 export function EmptyState({
   title,
   description,
   icon: Icon = Inbox,
+  illustration,
   actionTitle,
   onAction,
 }: {
   title: string;
   description?: string;
   icon?: LucideIcon;
+  illustration?: ImageProps['source'];
   actionTitle?: string;
   onAction?: () => void;
 }) {
@@ -980,27 +1091,48 @@ export function EmptyState({
   return (
     <View
       style={{
-        padding: 28,
+        padding: 24,
         alignItems: 'center',
-        gap: 10,
+        gap: 12,
         borderRadius: scale.radius,
-        backgroundColor: c.surface,
+        backgroundColor: c.warmSection,
         borderWidth: 1,
         borderColor: c.border,
       }}
     >
-      <View
-        style={{
-          width: 48,
-          height: 48,
-          borderRadius: 999,
-          backgroundColor: c.primarySoft,
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}
-      >
-        <Icon size={22} color={c.primary} />
-      </View>
+      {illustration ? (
+        <View
+          style={{
+            width: 148,
+            height: 120,
+            borderRadius: 16,
+            overflow: 'hidden',
+            borderWidth: 1,
+            borderColor: c.border,
+            backgroundColor: c.primaryTintBg,
+          }}
+        >
+          <Image
+            source={illustration}
+            contentFit="cover"
+            accessibilityLabel={title}
+            style={{ width: '100%', height: '100%' }}
+          />
+        </View>
+      ) : (
+        <View
+          style={{
+            width: 48,
+            height: 48,
+            borderRadius: 14,
+            backgroundColor: c.primarySoft,
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          <Icon size={22} color={c.primaryPressed} />
+        </View>
+      )}
       <T size={16} semibold align="center">
         {title}
       </T>
@@ -1010,7 +1142,7 @@ export function EmptyState({
         </T>
       )}
       {!!actionTitle && onAction && (
-        <View style={{ marginTop: 4 }}>
+        <View style={{ marginTop: 4, width: '100%', maxWidth: 240 }}>
           <B title={actionTitle} on={onAction} />
         </View>
       )}
@@ -1068,13 +1200,19 @@ export function Form({
   f,
   set,
   errors,
-}: FormProps & { labels: string[]; errors?: Fields }) {
+  variant = 'default',
+}: FormProps & {
+  labels: string[];
+  errors?: Fields;
+  variant?: 'default' | 'auth';
+}) {
   return (
     <>
       {labels.map((l) => (
         <Input
           key={l}
           label={l}
+          variant={variant}
           value={f[l] || ''}
           errorText={errors?.[l]}
           on={(v) => set(l, v)}
@@ -1102,7 +1240,7 @@ export function Select({
   return (
     <>
       <B
-        icon={<ChevronDown size={16} color={c.primary} />}
+        icon={<ChevronDown size={16} color={c.primaryPressed} />}
         iconPosition="right"
         kind={compact ? 'link' : 'outline'}
         title={label + ' · ' + (value || 'Choose')}
@@ -1128,14 +1266,14 @@ export function Select({
               paddingHorizontal: 14,
               borderRadius: scale.controlRadius,
               backgroundColor:
-                value === x || pressed ? c.primarySoft : c.card,
+                value === x || pressed ? c.primaryTintBg : c.card,
               borderWidth: 1,
               borderColor: value === x ? c.primary : c.border,
             })}
           >
             <T
               semibold={value === x}
-              color={value === x ? c.primary : c.text}
+              color={value === x ? c.primaryPressed : c.text}
             >
               {x}
             </T>
@@ -1185,7 +1323,7 @@ export function Sheet({
         accessibilityViewIsModal
         style={{
           flex: 1,
-          backgroundColor: 'rgba(17, 17, 17, 0.45)',
+          backgroundColor: c.scrim,
           justifyContent: 'flex-end',
         }}
       >
@@ -1208,6 +1346,11 @@ export function Sheet({
             borderTopRightRadius: scale.sheetRadius,
             borderTopWidth: 1,
             borderColor: c.border,
+            shadowColor: c.blackCard,
+            shadowOpacity: 0.08,
+            shadowRadius: 12,
+            shadowOffset: { width: 0, height: -4 },
+            elevation: 6,
           }}
           contentContainerStyle={{
             padding: 20,
@@ -1232,6 +1375,7 @@ export function Sheet({
   );
 }
 
+// Custom flat orange toggle switch (orange track + crisp white thumb on all platforms)
 export function Toggle({
   title,
   value,
@@ -1243,18 +1387,34 @@ export function Toggle({
 }) {
   const c = useTheme();
   return (
-    <Row>
+    <Row nowrap>
       <T semibold size={15}>
         {title}
       </T>
-      <Switch
-        thumbColor={Platform.OS === 'android' ? c.white : undefined}
-        hitSlop={10}
+      <Pressable
+        accessibilityRole="switch"
         accessibilityLabel={title}
-        value={value}
-        onValueChange={on}
-        trackColor={{ false: c.border, true: c.primary }}
-      />
+        accessibilityState={{ checked: value }}
+        onPress={() => on(!value)}
+        style={{
+          width: 50,
+          height: 28,
+          borderRadius: 999,
+          padding: 3,
+          backgroundColor: value ? c.primary : c.inputBorder,
+          justifyContent: 'center',
+          alignItems: value ? 'flex-end' : 'flex-start',
+        }}
+      >
+        <View
+          style={{
+            width: 22,
+            height: 22,
+            borderRadius: 999,
+            backgroundColor: c.white,
+          }}
+        />
+      </Pressable>
     </Row>
   );
 }
@@ -1265,7 +1425,7 @@ export function Card({ j, on }: { j: Job; on: () => void }) {
     <Pressable
       accessibilityRole="button"
       onPress={on}
-      style={({ pressed }) => ({ opacity: pressed ? 0.78 : 1 })}
+      style={({ pressed }) => ({ opacity: pressed ? 0.8 : 1 })}
     >
       <Panel variant="white">
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
@@ -1279,7 +1439,7 @@ export function Card({ j, on }: { j: Job; on: () => void }) {
               justifyContent: 'center',
             }}
           >
-            <Package size={20} color={c.primary} />
+            <Package size={20} color={c.primaryPressed} />
           </View>
           <View style={{ flex: 1, gap: 2 }}>
             <Row nowrap>
@@ -1300,11 +1460,11 @@ export function Card({ j, on }: { j: Job; on: () => void }) {
             paddingTop: 10,
           }}
         >
-          <Row>
+          <Row nowrap>
             <T size={12} color={c.textSecondary}>
               {j.quote.km} km • {date(j.created)}
             </T>
-            <T semibold size={14} color={c.text}>
+            <T semibold size={15} color={c.text}>
               {j.cod ? 'COD ' + money(j.cod) : 'Prepaid'}
             </T>
           </Row>
@@ -1431,7 +1591,7 @@ export function Check({
         style={{
           borderRadius: 6,
           borderWidth: 1.5,
-          borderColor: checked ? c.primary : c.border,
+          borderColor: checked ? c.primary : c.inputBorder,
           width: 22,
           height: 22,
           alignItems: 'center',
@@ -1482,9 +1642,9 @@ export function Radio({
                 minHeight: 48,
                 paddingHorizontal: 14,
                 borderRadius: scale.controlRadius,
-                borderWidth: 1,
+                borderWidth: selected ? 1.5 : 1,
                 borderColor: selected ? c.primary : c.border,
-                backgroundColor: selected ? c.surface : c.card,
+                backgroundColor: selected ? c.primaryTintBg : c.card,
               },
             ]}
           >
@@ -1493,7 +1653,7 @@ export function Radio({
                 width: 20,
                 height: 20,
                 borderWidth: selected ? 6 : 1.5,
-                borderColor: selected ? c.primary : c.border,
+                borderColor: selected ? c.primary : c.inputBorder,
                 borderRadius: 999,
                 backgroundColor: c.card,
               }}

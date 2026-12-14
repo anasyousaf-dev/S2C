@@ -144,8 +144,8 @@ export const MOCK_RIDER_BATCH: MockBatch = {
       codMinor: 200000,
       status: 'delivered',
       timeLabel: 'Just now',
-      x: 78,
-      y: 224,
+      x: 84,
+      y: 204,
       deliveryCodeHint: '4821',
     },
     {

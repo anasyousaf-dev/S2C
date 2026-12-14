@@ -1,14 +1,15 @@
 import { useState } from 'react';
 import { Pressable, View } from 'react-native';
+import { Image } from 'expo-image';
 import {
   MapPin,
   Phone,
   Camera,
   CheckCircle2,
   AlertTriangle,
-  Package,
 } from 'lucide-react-native';
 import { money } from '@s2c/shared';
+import { illustrations } from './illustrations';
 import { useApp, go, back, patch, updateStopStatus } from './store';
 import {
   B,
@@ -16,6 +17,7 @@ import {
   OtpBoxes,
   Panel,
   Row,
+  Sheet,
   StatusPill,
   Sub,
   T,
@@ -29,8 +31,11 @@ export function RiderStopDetail() {
   const [code, setCode] = useState('');
   const [codeError, setCodeError] = useState('');
   const [photoTaken, setPhotoTaken] = useState(false);
+  const [deliveredSheet, setDeliveredSheet] = useState(false);
 
   if (!stop) return null;
+
+  const readyToDeliver = code.length === 4 && photoTaken;
 
   function handleMarkDelivered() {
     if (code.length < 4) {
@@ -38,18 +43,16 @@ export function RiderStopDetail() {
       return;
     }
     if (!photoTaken) {
-      setCodeError('Attach doorstep photo proof before marking delivered.');
+      setCodeError('Capture doorstep photo proof before marking delivered.');
       return;
     }
     setCodeError('');
     updateStopStatus(stopIndex, 'delivered', 'Just now');
-    patch({ message: `Stop ${stop.index} marked delivered.` });
-    back();
+    setDeliveredSheet(true);
   }
 
   return (
     <View style={{ gap: 16 }}>
-      {/* Stop header */}
       <Row nowrap>
         <View style={{ gap: 2 }}>
           <T size={12} color={c.textSecondary}>
@@ -70,10 +73,21 @@ export function RiderStopDetail() {
         />
       </Row>
 
-      {/* Customer & Address card */}
+      {/* Customer & address card */}
       <Panel variant="white">
         <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10 }}>
-          <MapPin size={18} color={c.primary} />
+          <View
+            style={{
+              width: 36,
+              height: 36,
+              borderRadius: 10,
+              backgroundColor: c.primarySoft,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <MapPin size={18} color={c.primaryPressed} />
+          </View>
           <View style={{ flex: 1, gap: 2 }}>
             <T size={15} semibold>
               {stop.address}
@@ -84,7 +98,7 @@ export function RiderStopDetail() {
         <B
           kind="outline"
           title={`Call ${stop.customerName} • ${stop.phone}`}
-          icon={<Phone size={16} color={c.primary} />}
+          icon={<Phone size={16} color={c.primaryPressed} />}
           on={() =>
             patch({
               message: `Call logged to ${stop.customerName} (${stop.phone})`,
@@ -93,23 +107,23 @@ export function RiderStopDetail() {
         />
       </Panel>
 
-      {/* Big COD amount card */}
+      {/* Cash to collect tinted card */}
       <Panel variant="tint">
         <Sub size={13}>Cash to collect at door</Sub>
-        <T size={28} bold color={c.text}>
+        <T size={30} bold color={c.text}>
           {stop.codMinor > 0 ? money(stop.codMinor) : 'Prepaid'}
         </T>
         <Sub size={12}>
-          Transfer full collected COD to S2C via Wallet. Never deduct rider pay
-          from cash.
+          Transfer full collected COD via Wallet. Never deduct rider pay from
+          collected cash.
         </Sub>
       </Panel>
 
-      {/* 4-box Delivery Code input */}
+      {/* 4-box delivery code input */}
       <Panel variant="white">
         <H>Delivery code</H>
         <Sub size={13}>
-          Ask the customer for their 4-digit delivery code to confirm handover.
+          Ask the customer for their 4-digit delivery code to verify handover.
         </Sub>
         <OtpBoxes
           length={4}
@@ -123,7 +137,7 @@ export function RiderStopDetail() {
         />
       </Panel>
 
-      {/* Photo proof card */}
+      {/* Doorstep photo proof */}
       <Panel variant="white">
         <H>Doorstep photo proof</H>
         {photoTaken ? (
@@ -134,22 +148,27 @@ export function RiderStopDetail() {
               gap: 12,
               padding: 12,
               borderRadius: 12,
-              backgroundColor: c.surface,
+              backgroundColor: c.primaryTintBg,
               borderWidth: 1,
               borderColor: c.primary,
             }}
           >
             <View
               style={{
-                width: 56,
-                height: 56,
+                width: 60,
+                height: 52,
                 borderRadius: 10,
-                backgroundColor: c.primarySoft,
-                alignItems: 'center',
-                justifyContent: 'center',
+                overflow: 'hidden',
+                borderWidth: 1,
+                borderColor: c.border,
               }}
             >
-              <Package size={24} color={c.primary} />
+              <Image
+                source={illustrations.trackingHero}
+                contentFit="cover"
+                accessibilityLabel="Captured doorstep parcel photo thumbnail"
+                style={{ width: '100%', height: '100%' }}
+              />
             </View>
             <View style={{ flex: 1, gap: 2 }}>
               <View
@@ -166,7 +185,7 @@ export function RiderStopDetail() {
               accessibilityRole="button"
               onPress={() => setPhotoTaken(false)}
             >
-              <T size={12} semibold color={c.primary}>
+              <T size={12} semibold color={c.primaryPressed}>
                 Retake
               </T>
             </Pressable>
@@ -175,7 +194,7 @@ export function RiderStopDetail() {
           <B
             kind="outline"
             title="Capture doorstep photo"
-            icon={<Camera size={18} color={c.primary} />}
+            icon={<Camera size={18} color={c.primaryPressed} />}
             on={() => {
               setPhotoTaken(true);
               if (codeError) setCodeError('');
@@ -184,9 +203,15 @@ export function RiderStopDetail() {
         )}
       </Panel>
 
-      {/* Action buttons */}
       <View style={{ gap: 10 }}>
-        <B title="Mark delivered" on={handleMarkDelivered} />
+        <B
+          title={
+            readyToDeliver
+              ? 'Mark delivered'
+              : 'Mark delivered (code + photo required)'
+          }
+          on={handleMarkDelivered}
+        />
         <B
           kind="dangerOutline"
           title="Customer not available"
@@ -194,6 +219,54 @@ export function RiderStopDetail() {
           on={() => go('Failed attempt')}
         />
       </View>
+
+      {/* Success Delivered Confirmation Sheet with illustration */}
+      <Sheet
+        open={deliveredSheet}
+        close={() => {
+          setDeliveredSheet(false);
+          back();
+        }}
+      >
+        <View style={{ alignItems: 'center', gap: 12, paddingVertical: 6 }}>
+          <View
+            style={{
+              width: 150,
+              height: 150,
+              borderRadius: 20,
+              overflow: 'hidden',
+              borderWidth: 1,
+              borderColor: c.border,
+            }}
+          >
+            <Image
+              source={illustrations.successDelivered}
+              contentFit="cover"
+              accessibilityLabel="Parcel delivered successfully"
+              style={{ width: '100%', height: '100%' }}
+            />
+          </View>
+          <T size={22} bold align="center">
+            Stop {stop.index} delivered!
+          </T>
+          <Sub size={14} align="center">
+            Verified with delivery code and doorstep photo.{' '}
+            {stop.codMinor > 0
+              ? `${money(stop.codMinor)} added to Cash to transfer.`
+              : 'Prepaid order cleared.'}
+          </Sub>
+          <View style={{ width: '100%', marginTop: 4 }}>
+            <B
+              title="Back to batch route"
+              on={() => {
+                setDeliveredSheet(false);
+                patch({ message: `Stop ${stop.index} marked delivered.` });
+                back();
+              }}
+            />
+          </View>
+        </View>
+      </Sheet>
     </View>
   );
 }

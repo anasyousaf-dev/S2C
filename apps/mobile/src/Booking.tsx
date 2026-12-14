@@ -20,6 +20,7 @@ import {
   T,
   Row,
   Select,
+  Panel,
   useTheme,
 } from './ui';
 import { api, mock, field, patch, useApp, run, go } from './store';
@@ -113,17 +114,15 @@ export function Booking() {
   }
 
   return (
-    <View style={{ gap: 16 }}>
-      {/* Sub-header matching Reference Image 3 */}
+    <View style={{ gap: 18 }}>
       <Row nowrap>
-        <T size={14} semibold color={c.primary}>
+        <T size={14} semibold color={c.primaryPressed}>
           S2C • Create Order
         </T>
         <Sub size={12}>Lahore, Pakistan</Sub>
       </Row>
 
-      {/* Core fields matching Reference Image 3 */}
-      <View style={{ gap: 14 }}>
+      <Panel variant="white">
         <Input
           label="Customer name"
           placeholder={MOCK_LABEL_DEFAULT.customerName}
@@ -179,7 +178,7 @@ export function Booking() {
                     gap: 8,
                     backgroundColor: selected ? c.primary : c.inputFill,
                     borderWidth: 1,
-                    borderColor: selected ? c.primary : c.border,
+                    borderColor: selected ? c.primary : c.inputBorder,
                     opacity: pressed ? 0.85 : 1,
                   })}
                 >
@@ -198,9 +197,9 @@ export function Booking() {
             })}
           </View>
         </View>
-      </View>
+      </Panel>
 
-      {/* Expandable pickup & map-pin details */}
+      {/* Expandable pickup & parcel options */}
       <Pressable
         accessibilityRole="button"
         accessibilityState={{ expanded: showOptions }}
@@ -209,30 +208,26 @@ export function Booking() {
           flexDirection: 'row',
           alignItems: 'center',
           justifyContent: 'space-between',
-          paddingVertical: 6,
+          paddingHorizontal: 14,
+          paddingVertical: 12,
+          borderRadius: 12,
+          backgroundColor: c.warmSection,
+          borderWidth: 1,
+          borderColor: c.border,
         }}
       >
-        <T size={13} semibold color={c.primary}>
+        <T size={13} semibold color={c.primaryPressed}>
           Pickup location & parcel options
         </T>
         {showOptions ? (
-          <ChevronUp size={16} color={c.primary} />
+          <ChevronUp size={16} color={c.primaryPressed} />
         ) : (
-          <ChevronDown size={16} color={c.primary} />
+          <ChevronDown size={16} color={c.primaryPressed} />
         )}
       </Pressable>
 
       {showOptions && (
-        <View
-          style={{
-            gap: 12,
-            padding: 14,
-            borderRadius: 16,
-            borderWidth: 1,
-            borderColor: c.border,
-            backgroundColor: c.card,
-          }}
-        >
+        <Panel variant="white">
           <Select
             label="Saved pickup"
             values={[
@@ -266,7 +261,7 @@ export function Booking() {
           />
           <B
             kind="outline"
-            icon={<LocateFixed size={16} color={c.primary} />}
+            icon={<LocateFixed size={16} color={c.primaryPressed} />}
             title="Use current location"
             on={() =>
               void run(async () => {
@@ -282,10 +277,10 @@ export function Booking() {
               })
             }
           />
-        </View>
+        </Panel>
       )}
 
-      {/* Live Parcel Label Preview (Reference Image 3) */}
+      {/* Live Parcel Label Preview */}
       <View style={{ gap: 8 }}>
         <H>Parcel label</H>
         <ParcelLabelPreview
@@ -301,7 +296,6 @@ export function Booking() {
         />
       </View>
 
-      {/* Primary CTA */}
       <B
         title="Generate label and book rider"
         busy={busy}

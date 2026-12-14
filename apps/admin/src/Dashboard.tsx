@@ -22,7 +22,35 @@ export function Dashboard({ batches = ADMIN_BATCHES }: { batches?: AdminBatch[] 
 
   return (
     <div className="section-stack">
-      {/* 4 Stat Cards (Reference Image 5) */}
+      {/* Lahore Skyline Admin Hero Strip */}
+      <section className="hero-strip">
+        <div className="stack" style={{ gap: 10 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <Status value="Live dispatch" />
+            <small>4 active Lahore zones</small>
+          </div>
+          <h2 style={{ fontSize: 22, fontWeight: 700 }}>
+            Lahore Zone Operations Hub
+          </h2>
+          <p>
+            Track 5–10 order rider batches, verify OTP & photo proof bundles,
+            and clear Sunday weekly invoices in one view.
+          </p>
+          <div className="zone-pills">
+            {['Gulberg', 'DHA', 'Johar Town', 'Model Town'].map((z) => (
+              <span key={z} className="zone-chip">
+                {z}
+              </span>
+            ))}
+          </div>
+        </div>
+        <img
+          src="/admin-hero.jpg"
+          alt="Lahore skyline with Badshahi Mosque, Minar-e-Pakistan, and active delivery routes"
+        />
+      </section>
+
+      {/* 4 Stat Cards with orange icon chips */}
       <section className="stats" aria-label="Key metrics">
         {ADMIN_OVERVIEW_STATS.map((stat) => {
           const Icon = STAT_ICONS[stat.id];
@@ -43,7 +71,10 @@ export function Dashboard({ batches = ADMIN_BATCHES }: { batches?: AdminBatch[] 
 
       {/* Bottom 2-column grid: Lahore Zone Map + Live Batches */}
       <div className="overview-grid">
-        <section className="panel stack" style={{ background: 'var(--surface)' }}>
+        <section
+          className="panel stack"
+          style={{ background: 'var(--warmSection)' }}
+        >
           <div>
             <h2>Lahore Zone Map</h2>
             <p>Active routes for today’s batches</p>
@@ -95,7 +126,7 @@ export function Dashboard({ batches = ADMIN_BATCHES }: { batches?: AdminBatch[] 
         </section>
       </div>
 
-      {/* Batch detail modal when clicking a row */}
+      {/* Batch detail drawer/modal */}
       {selectedBatch && (
         <dialog open onCancel={() => setSelectedBatch(null)}>
           <div className="stack">
@@ -127,7 +158,7 @@ export function Dashboard({ batches = ADMIN_BATCHES }: { batches?: AdminBatch[] 
                     padding: 12,
                     background:
                       stop.status === 'Active'
-                        ? 'var(--surface)'
+                        ? 'var(--primaryTintBg)'
                         : 'var(--card)',
                   }}
                 >

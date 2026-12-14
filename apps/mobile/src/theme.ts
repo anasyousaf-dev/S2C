@@ -9,12 +9,12 @@ import {
 
 export const light = {
   ...day,
-  field: day.border,
+  field: day.inputBorder,
 };
 
 export const dark = {
   ...night,
-  field: night.border,
+  field: night.inputBorder,
 };
 
 export const metrics = {
@@ -22,6 +22,7 @@ export const metrics = {
   spacing,
   radiusMap: radius,
   typography,
+  heroRadius: radius.heroImage,
   radius: radius.card,
   controlRadius: radius.button,
   pillRadius: radius.pill,
@@ -30,28 +31,34 @@ export const metrics = {
   reading: 480,
 };
 
-// Flat schematic map palette.
+// Warm flat cartographic map palette derived directly from design tokens.
 export const city = {
   day: {
-    land: '#E5E7EB',
-    block: '#DCDFE4',
-    street: '#FFFFFF',
-    artery: '#FFFFFF',
-    edge: '#D1D5DB',
-    route: '#7C3AED',
-    pinBg: '#7C3AED',
-    pinText: '#FFFFFF',
-    halo: '#EDE9FE',
+    land: day.mapBg,
+    block: day.mapBlock,
+    street: day.mapRoad,
+    park: day.mapPark,
+    river: day.mapRiver,
+    route: day.primary,
+    pinBg: day.primary,
+    pinText: day.onPrimary,
+    doneBg: day.success,
+    doneText: day.white,
+    halo: day.primarySoft,
+    upcomingBg: day.card,
   },
   night: {
-    land: '#27272A',
-    block: '#1F1F23',
-    street: '#3F3F46',
-    artery: '#52525B',
-    edge: '#18181B',
-    route: '#A78BFA',
-    pinBg: '#7C3AED',
-    pinText: '#FFFFFF',
-    halo: '#2E1065',
+    land: night.mapBg,
+    block: night.mapBlock,
+    street: night.mapRoad,
+    park: night.mapPark,
+    river: night.mapRiver,
+    route: night.primary,
+    pinBg: night.primary,
+    pinText: night.onPrimary,
+    doneBg: night.success,
+    doneText: night.white,
+    halo: night.primarySoft,
+    upcomingBg: night.card,
   },
 };
