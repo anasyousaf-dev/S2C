@@ -1,7 +1,3 @@
-import {
-  useOperationalLocation,
-  useNotificationNavigation,
-} from '../src/native';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
@@ -11,29 +7,30 @@ import {
   BackHandler,
   Pressable,
   Text,
-  useWindowDimensions,
-  useColorScheme,
   AppState,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import NetInfo from '@react-native-community/netinfo';
 import {
-  ArrowLeft,
+  ChevronLeft,
   ShieldCheck,
   FileText,
-  SlidersHorizontal,
   Plus,
   House,
-  Package,
+  List,
   Wallet,
-  UserRound,
-  PlusCircle,
-  Banknote,
+  UserCircle2,
   Bell,
+  Sun,
+  Moon,
+  LayoutGrid,
 } from 'lucide-react-native';
+import {
+  useOperationalLocation,
+  useNotificationNavigation,
+} from '../src/native';
 import { light, dark } from '../src/theme';
-import { scenarios } from '@s2c/shared';
 import {
   useApp,
   api,
@@ -47,7 +44,8 @@ import {
   back,
   startBooking,
   token,
-  field,
+  toggleTheme,
+  openPreviewScreen,
 } from '../src/store';
 import {
   T,
@@ -55,29 +53,29 @@ import {
   H,
   Theme,
   B,
-  Select,
   Panel,
-  Badge,
   Logo,
-  Input,
-  Radio,
-  Skeleton,
+  LoadingState,
+  Sheet,
 } from '../src/ui';
 import { Auth } from '../src/Auth';
-import { Booking, BookingAction } from '../src/Booking';
+import { Booking } from '../src/Booking';
 import {
   Home,
-  OfferActions,
+  BatchOfferScreen,
   RiderStep,
   Delivery,
   Deliveries,
   Finance,
-  Confirm,
 } from '../src/Operations';
+import { RiderBatchRoute } from '../src/RiderBatchRoute';
+import { RiderStopDetail } from '../src/RiderStopDetail';
+import { RiderFailedAttempt } from '../src/RiderFailedAttempt';
 import { Profile } from '../src/Profile';
+
 export function ErrorBoundary({ retry }: { retry: () => void }) {
   return (
-    <SafeAreaView>
+    <SafeAreaView style={{ flex: 1, padding: 20, justifyContent: 'center' }}>
       <H>Unable to show this screen</H>
       <B
         title="Start over"
@@ -89,57 +87,83 @@ export function ErrorBoundary({ retry }: { retry: () => void }) {
     </SafeAreaView>
   );
 }
+
+const SCREEN_GROUPS: {
+  title: string;
+  items: {
+    label: string;
+    role: 'Auth' | 'Seller' | 'Rider';
+    page: string;
+  }[];
+}[] = [
+  {
+    title: 'Seller Screens',
+    items: [
+      { label: 'Seller Home (Ref 1)', role: 'Seller', page: 'Home' },
+      { label: 'Create Order (Ref 3)', role: 'Seller', page: 'New Delivery' },
+      { label: 'Orders List', role: 'Seller', page: 'Deliveries' },
+      { label: 'Order Detail', role: 'Seller', page: 'Delivery' },
+      { label: 'Seller Wallet & Invoice', role: 'Seller', page: 'Payments' },
+      { label: 'Seller Profile', role: 'Seller', page: 'Profile' },
+    ],
+  },
+  {
+    title: 'Rider Screens',
+    items: [
+      { label: 'Rider Batch Route (Ref 2)', role: 'Rider', page: 'Batch route' },
+      { label: 'Rider Wallet (Ref 4)', role: 'Rider', page: 'Earnings' },
+      { label: 'Rider Home / Availability', role: 'Rider', page: 'Home' },
+      { label: 'Rider Batch Offer', role: 'Rider', page: 'Batch offer' },
+      { label: 'Rider Stop Detail', role: 'Rider', page: 'Stop detail' },
+      { label: 'Rider Failed Attempt', role: 'Rider', page: 'Failed attempt' },
+      { label: 'Rider Profile & Docs', role: 'Rider', page: 'Profile' },
+    ],
+  },
+  {
+    title: 'Auth & Shared',
+    items: [
+      { label: 'Welcome', role: 'Auth', page: 'Welcome' },
+      { label: 'Choose Role', role: 'Auth', page: 'Choose your role' },
+      { label: 'Sign In', role: 'Auth', page: 'Sign in' },
+      { label: 'Register', role: 'Auth', page: 'Register' },
+      { label: 'OTP Verify', role: 'Auth', page: 'Verify phone' },
+      { label: 'Notifications', role: 'Seller', page: 'Notifications' },
+    ],
+  },
+];
+
 function Screen() {
-  const policyColor = React.useContext(Theme).accent;
-  const { page, data, f } = useApp();
-  if (page === 'Privacy policy')
+  const c = React.useContext(Theme);
+  const { page, data } = useApp();
+
+  if (page === 'Privacy policy') {
     return (
-      <Panel>
-        <ShieldCheck size={36} color={policyColor} />
+      <Panel variant="white">
+        <ShieldCheck size={28} color={c.primary} />
         <H>Your data and location</H>
         <T>
-          Delivery addresses and contact details are used for fulfilment. Riders
-          share location while available or delivering. Never submit real
-          identity documents in demo mode. You can request deletion in Profile.
+          Delivery addresses and contact details are used strictly for parcel
+          fulfilment in Lahore. Riders share live location only while online or
+          completing an active batch.
         </T>
-        <Sub>Retention and legal disclosures await approval.</Sub>
+        <Sub>Retention and legal disclosures are governed by S2C policy.</Sub>
       </Panel>
     );
-  if (page === 'Terms and conditions')
+  }
+  if (page === 'Terms and conditions') {
     return (
-      <Panel>
-        <FileText size={36} color={policyColor} />
+      <Panel variant="white">
+        <FileText size={28} color={c.primary} />
         <H>Delivery responsibilities</H>
         <T>
-          Sellers pay per delivery. Riders must verify pickup and handover,
-          safeguard COD and stop safely before using the app. Loss or damage is
-          reviewed case by case.
+          Companies pay a combined weekly invoice for delivery and system fees.
+          Riders verify pickups and handovers with proof and transfer full COD
+          collections to S2C via JazzCash.
         </T>
-        <Sub>Commercial terms await approval.</Sub>
+        <Sub>Commercial terms apply across all Lahore zones.</Sub>
       </Panel>
     );
-  if (mock && page === 'Gallery')
-    return (
-      <Panel>
-        <H>Components</H>
-        <Radio
-          title="Service"
-          value={f.sample || 'Instant'}
-          options={['Instant', 'Same-day']}
-          on={(v) => field('sample', v)}
-        />
-        <Skeleton />
-        <Badge value="Delivered" />
-        <Badge value="Failed delivery" />
-        <Input
-          label="Example"
-          value={f.example || ''}
-          on={(v) => field('example', v)}
-        />
-        <B title="Disabled" disabled on={() => {}} />
-        <B busy title="Loading" on={() => {}} />
-      </Panel>
-    );
+  }
   if (!data) return <Auth />;
   switch (page) {
     case 'Home':
@@ -150,6 +174,14 @@ function Screen() {
       return <Delivery />;
     case 'Deliveries':
       return <Deliveries />;
+    case 'Batch route':
+      return <RiderBatchRoute />;
+    case 'Batch offer':
+      return <BatchOfferScreen />;
+    case 'Stop detail':
+      return <RiderStopDetail />;
+    case 'Failed attempt':
+      return <RiderFailedAttempt />;
     case 'Earnings':
     case 'Cash':
     case 'Payments':
@@ -158,34 +190,45 @@ function Screen() {
       return <Profile />;
   }
 }
+
 export default function Root() {
-  const { page, data, id, history, step, error, message, offline, busy } =
-    useApp();
-  const seller = data?.me.role === 'Seller',
-    mode = data?.me.profile.Theme,
-    system = useColorScheme(),
-    c =
-      mode === 'Dark' || (mode !== 'Light' && system === 'dark') ? dark : light;
-  const [restoring, restore] = useState(!mock),
-    [tools, show] = useState(false),
-    [network, online] = useState(true);
-  const { width, fontScale } = useWindowDimensions(),
-    scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const {
+    page,
+    data,
+    id,
+    history,
+    step,
+    error,
+    message,
+    offline,
+    busy,
+    themeMode,
+  } = useApp();
+  const seller = data?.me.role === 'Seller';
+  const rider = data?.me.role === 'Rider';
+  const isDark = themeMode === 'Dark';
+  const c = isDark ? dark : light;
+
+  const [restoring, restore] = useState(!mock);
+  const [switcherOpen, setSwitcherOpen] = useState(false);
+  const [network, online] = useState(true);
+  const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
+
   const signed = !!data;
-  const welcome = page === 'Welcome',
-    home = page === 'Home';
-  const offer = home && data?.me.role === 'Rider' ? data.offer : undefined;
-  const delivered =
-    page === 'Delivery' &&
-    data?.jobs.some((j) => j.id === id && j.status === 'Delivered');
-  const canvas = welcome ? c.surface : c.bg;
+  const isPreview = !!data?.me.id.startsWith('preview-');
+  const welcome = page === 'Welcome';
+  const home = page === 'Home';
+  const isCreate = page === 'New Delivery';
+  const isWallet = page === 'Payments' || page === 'Earnings' || page === 'Cash';
   const unread = data?.notices.some((n) => !n.read);
 
-  useOperationalLocation(data);
-  useNotificationNavigation(signed);
+  useOperationalLocation(isPreview ? undefined : data);
+  useNotificationNavigation(signed && !isPreview);
+
   useEffect(() => {
     scroll.current?.scrollTo({ y: 0, animated: false });
-  }, [page, step, error, offer?.id, delivered]);
+  }, [page, step, error, id]);
+
   useEffect(() => {
     const sub =
       Platform.OS === 'android'
@@ -195,27 +238,37 @@ export default function Root() {
       const connected =
         s.isConnected !== false && s.isInternetReachable !== false;
       online(connected);
-      if (connected && get().offline && get().data && !get().busy)
+      if (
+        connected &&
+        get().offline &&
+        get().data &&
+        !get().data?.me.id.startsWith('preview-') &&
+        !get().busy
+      ) {
         void refresh().catch(() => patch({ offline: true }));
+      }
     });
-    if (!mock)
+    if (!mock) {
       void token()
         .then(async (t) => {
-          if (t)
+          if (t) {
             await run(async () => {
               await refresh();
               go('Home', true);
             });
+          }
         })
         .catch(() => patch({ error: 'Sign in again to continue.' }))
         .finally(() => restore(false));
+    }
     return () => {
       sub?.remove();
       off();
     };
   }, []);
+
   useEffect(() => {
-    if (!signed) return;
+    if (!signed || isPreview) return;
     const controller = new AbortController();
     let running = false;
     const sync = () => {
@@ -230,62 +283,96 @@ export default function Root() {
           running = false;
         });
     };
-    const interval = setInterval(sync, mock ? 1500 : 30000),
-      off = api.subscribe(sync, (v) => patch({ offline: !v })),
-      listener = AppState.addEventListener('change', (s) => {
-        if (s === 'active') sync();
-      });
+    const interval = setInterval(sync, mock ? 3000 : 30000);
+    const off = api.subscribe(sync, (v) => patch({ offline: !v }));
+    const listener = AppState.addEventListener('change', (s) => {
+      if (s === 'active') sync();
+    });
     return () => {
       controller.abort();
       off();
       clearInterval(interval);
       listener.remove();
     };
-  }, [signed]);
-  const tabs = seller
-    ? ['Home', 'Deliveries', 'New Delivery', 'Payments', 'Profile']
-    : ['Home', 'Deliveries', 'Earnings', 'Cash', 'Profile'];
-  const icons = seller
-    ? [House, Package, PlusCircle, Wallet, UserRound]
-    : [House, Package, Wallet, Banknote, UserRound];
+  }, [signed, isPreview]);
+
+  const sellerTabs = [
+    { key: 'Home', label: 'Home', Icon: House },
+    { key: 'Deliveries', label: 'Orders', Icon: List },
+    { key: 'New Delivery', label: 'Create', Icon: Plus, isCenter: true },
+    { key: 'Payments', label: 'Wallet', Icon: Wallet },
+    { key: 'Profile', label: 'Profile', Icon: UserCircle2 },
+  ];
+
+  const riderTabs = [
+    { key: 'Home', label: 'Home', Icon: House },
+    { key: 'Batch route', label: 'Orders', Icon: List },
+    { key: 'Earnings', label: 'Wallet', Icon: Wallet },
+    { key: 'Profile', label: 'Profile', Icon: UserCircle2 },
+  ];
+
+  const activeTabs = seller ? sellerTabs : riderTabs;
+  const showBottomTabs =
+    signed &&
+    !isCreate &&
+    (activeTabs.some((t) => t.key === page) ||
+      (rider && page === 'Deliveries'));
+
+  const pageTitleMap: Record<string, string> = {
+    'New Delivery': 'New order',
+    Deliveries: 'Orders',
+    Payments: 'Wallet',
+    Earnings: 'Wallet',
+    Cash: 'Wallet',
+    Delivery: 'Order detail',
+  };
+  const headerTitle = pageTitleMap[page] || page;
+
   return (
     <Theme.Provider value={c}>
-      <SafeAreaView style={{ flex: 1, backgroundColor: canvas }}>
-        <StatusBar style={c === dark ? 'light' : 'dark'} />
+      <SafeAreaView
+        style={{
+          flex: 1,
+          backgroundColor: c.bg,
+          alignItems: 'center',
+        }}
+      >
+        <StatusBar style={isDark ? 'light' : 'dark'} />
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={{ flex: 1 }}
+          style={{
+            flex: 1,
+            width: '100%',
+            maxWidth: 480,
+            backgroundColor: c.bg,
+          }}
         >
           {(!network || offline) && (
             <View
               accessibilityRole="alert"
               style={{
-                paddingHorizontal: 16,
+                paddingHorizontal: 20,
                 paddingVertical: 8,
-                backgroundColor: c.error + '14',
+                backgroundColor: c.dangerSoft,
               }}
             >
-              <T size={15} bold color={c.error}>
-                Offline · Check your connection for updates.
+              <T size={13} semibold color={c.danger}>
+                Offline • Check your connection for updates.
               </T>
             </View>
           )}
+
+          {/* Top App Header */}
           <View
             style={{
               flexDirection: 'row',
               alignItems: 'center',
-              gap: 4,
-              width: '100%',
-              paddingTop: 8,
-              paddingHorizontal: width < 360 ? 16 : 20,
-              maxWidth: welcome
-                ? width >= 820
-                  ? 1160
-                  : 580
-                : home
-                  ? 960
-                  : 640,
-              alignSelf: 'center',
+              gap: 8,
+              paddingHorizontal: 20,
+              paddingVertical: 12,
+              borderBottomWidth: 1,
+              borderColor: c.border,
+              backgroundColor: c.bg,
             }}
           >
             {!home && !welcome && history.length > 0 && (
@@ -294,57 +381,77 @@ export default function Root() {
                 accessibilityRole="button"
                 onPress={back}
                 style={{
-                  width: 48,
-                  height: 48,
+                  width: 36,
+                  height: 36,
                   alignItems: 'center',
-                  borderRadius: 24,
-                  marginEnd: 8,
-                  backgroundColor: c.surface,
                   justifyContent: 'center',
+                  borderRadius: 10,
                 }}
               >
-                <ArrowLeft color={c.text} />
+                <ChevronLeft size={22} color={c.text} />
               </Pressable>
             )}
+
             <View style={{ flex: 1 }}>
               {home || welcome ? (
                 <Logo />
               ) : (
-                <T size={history.length ? 22 : 29} bold>
-                  {page}
+                <T size={22} bold color={c.text}>
+                  {headerTitle}
                 </T>
               )}
             </View>
-            {mock && (
-              <Pressable
-                onPress={() => {
-                  show(!tools);
-                  scroll.current?.scrollTo({ y: 0, animated: false });
-                }}
-                accessibilityRole="button"
-                accessibilityLabel="Demo tools · Simulated GPS, dispatch and payments"
-                accessibilityState={{ expanded: tools }}
-                style={{ minHeight: 48, justifyContent: 'center' }}
-              >
-                <View
-                  style={{
-                    alignItems: 'center',
-                    flexDirection: 'row',
-                    gap: 7,
-                    backgroundColor: c.secondary,
-                    paddingHorizontal: 12,
-                    paddingVertical: 8,
-                    borderRadius: 20,
-                  }}
-                >
-                  <SlidersHorizontal size={15} color={c.muted} />
-                  <T size={13} bold color={c.muted}>
-                    Demo
-                  </T>
-                </View>
-              </Pressable>
-            )}
-            {home && (
+
+            {/* Quick Screen Switcher button */}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Switch screen"
+              onPress={() => setSwitcherOpen(true)}
+              style={({ pressed }) => ({
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 5,
+                paddingHorizontal: 10,
+                height: 34,
+                borderRadius: 999,
+                backgroundColor: pressed ? c.primary : c.primarySoft,
+              })}
+            >
+              <LayoutGrid size={14} color={c.primary} />
+              <T size={12} semibold color={c.primary}>
+                Screens
+              </T>
+            </Pressable>
+
+            {/* Theme toggle button */}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={
+                isDark ? 'Switch to light theme' : 'Switch to dark theme'
+              }
+              onPress={toggleTheme}
+              style={({ pressed }) => ({
+                width: 36,
+                height: 36,
+                borderRadius: 10,
+                backgroundColor: pressed ? c.primarySoft : c.inputFill,
+                alignItems: 'center',
+                justifyContent: 'center',
+              })}
+            >
+              {isDark ? (
+                <Sun size={18} color={c.text} />
+              ) : (
+                <Moon size={18} color={c.text} />
+              )}
+            </Pressable>
+
+            {/* Right contextual icon (S2C text on Create Order, Bell on Home/Wallet) */}
+            {isCreate ? (
+              <T size={18} bold color={c.primary}>
+                S2C
+              </T>
+            ) : (home || isWallet) && signed ? (
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={
@@ -352,219 +459,211 @@ export default function Root() {
                 }
                 onPress={() => go('Notifications')}
                 style={{
-                  width: 48,
-                  height: 48,
-                  borderRadius: 24,
-                  backgroundColor: c.surface,
+                  width: 36,
+                  height: 36,
+                  borderRadius: 10,
                   alignItems: 'center',
                   justifyContent: 'center',
                 }}
               >
-                <Bell size={23} color={c.text} />
+                <Bell size={21} color={c.text} />
                 {unread && (
                   <View
                     style={{
                       position: 'absolute',
-                      top: 11,
-                      right: 12,
-                      backgroundColor: c.error,
-                      width: 9,
-                      height: 9,
-                      borderRadius: 5,
+                      top: 7,
+                      right: 7,
+                      backgroundColor: c.primary,
+                      width: 8,
+                      height: 8,
+                      borderRadius: 999,
                     }}
                   />
                 )}
               </Pressable>
-            )}
+            ) : null}
           </View>
-          {data?.offer && page !== 'Home' && (
-            <B
-              title="New delivery request · Review"
-              on={() => go('Home', true)}
-            />
-          )}
+
+          {/* Main scrollable body */}
           <ScrollView
             ref={scroll}
             showsVerticalScrollIndicator={false}
             keyboardDismissMode="on-drag"
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={{
-              padding: width < 360 ? 16 : 20,
-              paddingTop: 12,
+              paddingHorizontal: 20,
+              paddingTop: 16,
+              paddingBottom: 28,
               gap: 16,
-              width: '100%',
-              maxWidth: welcome
-                ? width >= 820
-                  ? 1160
-                  : 580
-                : home
-                  ? 960
-                  : 640,
               flexGrow: 1,
-              alignSelf: 'center',
             }}
           >
-            {tools && (
-              <Panel>
-                <Sub>
-                  Demo mode · GPS, assignments and financial transactions are
-                  simulated.
-                </Sub>
-                <Select
-                  label="Scenario"
-                  values={scenarios}
-                  value={data?.scenario || 'Choose'}
-                  on={(value) =>
-                    run(() => api.call('demo/scenario', { value }), value)
-                  }
-                />
-                {data?.me.role === 'Rider' && (
-                  <Select
-                    label="Simulate verification"
-                    values={[
-                      'Incomplete',
-                      'Under review',
-                      'Approved',
-                      'Rejected',
-                      'Suspended',
-                    ]}
-                    value={data.me.status}
-                    on={(value) =>
-                      run(() => api.call('demo/scenario', { value }))
-                    }
-                  />
-                )}
-                <B title="Gallery" on={() => go('Gallery')} />
-                <Confirm
-                  title="Reset demo"
-                  on={() =>
-                    run(async () => {
-                      await api.call('demo/reset', undefined);
-                      reset();
-                      show(false);
-                    })
-                  }
-                />
-              </Panel>
-            )}
             {error || message ? (
               <View
                 accessibilityRole="alert"
                 accessibilityLiveRegion="polite"
                 style={{
-                  padding: 16,
-                  borderRadius: 16,
-                  backgroundColor: (error ? c.error : c.success) + '16',
+                  padding: 12,
+                  borderRadius: 12,
+                  backgroundColor: error ? c.dangerSoft : c.successSoft,
+                  borderWidth: 1,
+                  borderColor: error ? c.danger : c.success,
                 }}
               >
-                <T bold color={error ? c.error : c.success}>
+                <T
+                  size={13}
+                  semibold
+                  color={error ? c.danger : c.success}
+                >
                   {error || message}
                 </T>
               </View>
             ) : null}
-            {restoring ? <Skeleton /> : <Screen key={page} />}
-            {mock && signed && (
-              <View style={{ alignItems: 'center' }}>
-                <T size={12} color={c.muted}>
-                  Demo · Simulated GPS, dispatch and payments
-                </T>
-              </View>
-            )}
+
+            {restoring ? <LoadingState rows={4} /> : <Screen key={page} />}
           </ScrollView>
-          {page === 'New Delivery' && seller && <BookingAction />}
-          {offer && <OfferActions key={offer.id} />}
+
           {page === 'Delivery' && data && <RiderStep />}
-          {!offer && data && tabs.includes(page) && page !== 'New Delivery' && (
+
+          {/* Fixed Bottom Tab Bar */}
+          {showBottomTabs && (
             <View
               style={{
                 flexDirection: 'row',
-                backgroundColor: c.surface,
+                alignItems: 'center',
+                justifyContent: 'space-around',
+                backgroundColor: c.card,
                 borderTopWidth: 1,
                 borderColor: c.border,
+                paddingHorizontal: 8,
                 paddingVertical: 8,
-                borderTopLeftRadius: 24,
-                borderTopRightRadius: 24,
-                justifyContent: 'center',
               }}
             >
-              {tabs.map((tab, i) => {
-                const Icon = icons[i],
-                  color = page === tab ? c.accent : c.muted;
+              {activeTabs.map((tab) => {
+                const Icon = tab.Icon;
+                const isSelected =
+                  page === tab.key ||
+                  (rider && tab.key === 'Batch route' && page === 'Deliveries');
+                const tintColor = isSelected ? c.primary : c.textSecondary;
+
+                if ('isCenter' in tab && tab.isCenter) {
+                  return (
+                    <Pressable
+                      key={tab.key}
+                      accessibilityRole="tab"
+                      accessibilityLabel="Create order"
+                      disabled={busy}
+                      onPress={() => startBooking()}
+                      style={({ pressed }) => ({
+                        width: 52,
+                        height: 52,
+                        borderRadius: 999,
+                        backgroundColor: pressed
+                          ? c.primaryPressed
+                          : c.primary,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        marginTop: -16,
+                      })}
+                    >
+                      <Plus size={26} color={c.onPrimary} strokeWidth={2.5} />
+                    </Pressable>
+                  );
+                }
+
                 return (
                   <Pressable
-                    key={tab}
+                    key={tab.key}
                     accessibilityRole="tab"
-                    accessibilityLabel={tab}
-                    accessibilityState={{ selected: page === tab }}
+                    accessibilityLabel={tab.label}
+                    accessibilityState={{ selected: isSelected }}
                     disabled={busy}
                     onPress={() => {
-                      if (page === tab) {
+                      if (page === tab.key) {
                         scroll.current?.scrollTo({ y: 0, animated: false });
                         return;
                       }
-                      if (tab === 'New Delivery') startBooking();
-                      else {
-                        patch({ step: 0, f: {}, filter: 'All', query: '' });
-                        go(tab, true);
-                      }
+                      patch({ step: 0, f: {}, filter: 'All', query: '' });
+                      go(tab.key, true);
                     }}
                     style={{
                       flex: 1,
-                      minHeight: 52,
-                      maxWidth: 184,
-                      gap: 4,
+                      minHeight: 48,
                       alignItems: 'center',
                       justifyContent: 'center',
+                      gap: 4,
                     }}
                   >
-                    {tab === 'New Delivery' ? (
+                    <Icon
+                      size={21}
+                      strokeWidth={isSelected ? 2.2 : 1.75}
+                      color={tintColor}
+                    />
+                    <Text
+                      style={{
+                        fontSize: 12,
+                        fontWeight: isSelected ? '600' : '400',
+                        color: tintColor,
+                      }}
+                    >
+                      {tab.label}
+                    </Text>
+                    {rider && isSelected && (
                       <View
                         style={{
-                          padding: 11,
-                          borderRadius: 24,
-                          backgroundColor: c.accent,
+                          width: 28,
+                          height: 2.5,
+                          borderRadius: 999,
+                          backgroundColor: c.primary,
+                          marginTop: 1,
                         }}
-                      >
-                        <Plus size={26} color={c.onAccent} />
-                      </View>
-                    ) : (
-                      <View
-                        style={{
-                          backgroundColor:
-                            page === tab ? c.tint : 'transparent',
-                          borderRadius: 20,
-                          paddingVertical: 4,
-                          overflow: 'hidden',
-                          width: 52,
-                          alignItems: 'center',
-                        }}
-                      >
-                        <Icon
-                          size={22}
-                          strokeWidth={page === tab ? 2.5 : 1.8}
-                          color={color}
-                        />
-                      </View>
+                      />
                     )}
-                    {tab !== 'New Delivery' &&
-                      (width / fontScale >= 330 || page === tab) && (
-                        <Text
-                          style={{
-                            fontSize: 12,
-                            fontWeight: page === tab ? '700' : '500',
-                            textAlign: 'center',
-                            color,
-                          }}
-                        >
-                          {tab}
-                        </Text>
-                      )}
                   </Pressable>
                 );
               })}
             </View>
           )}
         </KeyboardAvoidingView>
+
+        {/* Screen Switcher Sheet */}
+        <Sheet open={switcherOpen} close={() => setSwitcherOpen(false)}>
+          <H>Switch screen</H>
+          <Sub size={13}>
+            Jump directly to any Seller, Rider, or Auth screen for review.
+          </Sub>
+          {SCREEN_GROUPS.map((group) => (
+            <View key={group.title} style={{ gap: 8, marginTop: 4 }}>
+              <T size={13} semibold color={c.textSecondary}>
+                {group.title}
+              </T>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                {group.items.map((item) => (
+                  <Pressable
+                    key={item.role + '-' + item.page}
+                    accessibilityRole="button"
+                    onPress={() => {
+                      openPreviewScreen(item.role, item.page);
+                      setSwitcherOpen(false);
+                    }}
+                    style={({ pressed }) => ({
+                      paddingHorizontal: 12,
+                      paddingVertical: 8,
+                      borderRadius: 10,
+                      borderWidth: 1,
+                      borderColor: pressed ? c.primary : c.border,
+                      backgroundColor: pressed ? c.primarySoft : c.surface,
+                    })}
+                  >
+                    <T size={13} semibold color={c.text}>
+                      {item.label}
+                    </T>
+                  </Pressable>
+                ))}
+              </View>
+            </View>
+          ))}
+        </Sheet>
       </SafeAreaView>
     </Theme.Provider>
   );

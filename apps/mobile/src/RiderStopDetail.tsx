@@ -1,0 +1,199 @@
+import { useState } from 'react';
+import { Pressable, View } from 'react-native';
+import {
+  MapPin,
+  Phone,
+  Camera,
+  CheckCircle2,
+  AlertTriangle,
+  Package,
+} from 'lucide-react-native';
+import { money } from '@s2c/shared';
+import { useApp, go, back, patch, updateStopStatus } from './store';
+import {
+  B,
+  H,
+  OtpBoxes,
+  Panel,
+  Row,
+  StatusPill,
+  Sub,
+  T,
+  useTheme,
+} from './ui';
+
+export function RiderStopDetail() {
+  const c = useTheme();
+  const { batchStops, stopIndex } = useApp();
+  const stop = batchStops[stopIndex] || batchStops[0];
+  const [code, setCode] = useState('');
+  const [codeError, setCodeError] = useState('');
+  const [photoTaken, setPhotoTaken] = useState(false);
+
+  if (!stop) return null;
+
+  function handleMarkDelivered() {
+    if (code.length < 4) {
+      setCodeError('Enter the 4-digit delivery code from the customer.');
+      return;
+    }
+    if (!photoTaken) {
+      setCodeError('Attach doorstep photo proof before marking delivered.');
+      return;
+    }
+    setCodeError('');
+    updateStopStatus(stopIndex, 'delivered', 'Just now');
+    patch({ message: `Stop ${stop.index} marked delivered.` });
+    back();
+  }
+
+  return (
+    <View style={{ gap: 16 }}>
+      {/* Stop header */}
+      <Row nowrap>
+        <View style={{ gap: 2 }}>
+          <T size={12} color={c.textSecondary}>
+            Stop {stop.index} • {stop.orderNo}
+          </T>
+          <T size={22} bold color={c.text}>
+            {stop.customerName}
+          </T>
+        </View>
+        <StatusPill
+          value={
+            stop.status === 'delivered'
+              ? 'Delivered'
+              : stop.status === 'failed'
+                ? 'Failed'
+                : 'Out for delivery'
+          }
+        />
+      </Row>
+
+      {/* Customer & Address card */}
+      <Panel variant="white">
+        <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10 }}>
+          <MapPin size={18} color={c.primary} />
+          <View style={{ flex: 1, gap: 2 }}>
+            <T size={15} semibold>
+              {stop.address}
+            </T>
+            <Sub size={12}>{stop.zone} • Lahore</Sub>
+          </View>
+        </View>
+        <B
+          kind="outline"
+          title={`Call ${stop.customerName} • ${stop.phone}`}
+          icon={<Phone size={16} color={c.primary} />}
+          on={() =>
+            patch({
+              message: `Call logged to ${stop.customerName} (${stop.phone})`,
+            })
+          }
+        />
+      </Panel>
+
+      {/* Big COD amount card */}
+      <Panel variant="tint">
+        <Sub size={13}>Cash to collect at door</Sub>
+        <T size={28} bold color={c.text}>
+          {stop.codMinor > 0 ? money(stop.codMinor) : 'Prepaid'}
+        </T>
+        <Sub size={12}>
+          Transfer full collected COD to S2C via Wallet. Never deduct rider pay
+          from cash.
+        </Sub>
+      </Panel>
+
+      {/* 4-box Delivery Code input */}
+      <Panel variant="white">
+        <H>Delivery code</H>
+        <Sub size={13}>
+          Ask the customer for their 4-digit delivery code to confirm handover.
+        </Sub>
+        <OtpBoxes
+          length={4}
+          value={code}
+          invalid={!!codeError}
+          errorText={codeError}
+          onChange={(v) => {
+            setCode(v);
+            if (codeError) setCodeError('');
+          }}
+        />
+      </Panel>
+
+      {/* Photo proof card */}
+      <Panel variant="white">
+        <H>Doorstep photo proof</H>
+        {photoTaken ? (
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 12,
+              padding: 12,
+              borderRadius: 12,
+              backgroundColor: c.surface,
+              borderWidth: 1,
+              borderColor: c.primary,
+            }}
+          >
+            <View
+              style={{
+                width: 56,
+                height: 56,
+                borderRadius: 10,
+                backgroundColor: c.primarySoft,
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <Package size={24} color={c.primary} />
+            </View>
+            <View style={{ flex: 1, gap: 2 }}>
+              <View
+                style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}
+              >
+                <CheckCircle2 size={15} color={c.success} />
+                <T size={14} semibold color={c.text}>
+                  Doorstep photo captured
+                </T>
+              </View>
+              <Sub size={12}>parcel-stop-{stop.index}.jpg • GPS tagged</Sub>
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setPhotoTaken(false)}
+            >
+              <T size={12} semibold color={c.primary}>
+                Retake
+              </T>
+            </Pressable>
+          </View>
+        ) : (
+          <B
+            kind="outline"
+            title="Capture doorstep photo"
+            icon={<Camera size={18} color={c.primary} />}
+            on={() => {
+              setPhotoTaken(true);
+              if (codeError) setCodeError('');
+            }}
+          />
+        )}
+      </Panel>
+
+      {/* Action buttons */}
+      <View style={{ gap: 10 }}>
+        <B title="Mark delivered" on={handleMarkDelivered} />
+        <B
+          kind="dangerOutline"
+          title="Customer not available"
+          icon={<AlertTriangle size={16} color={c.danger} />}
+          on={() => go('Failed attempt')}
+        />
+      </View>
+    </View>
+  );
+}

@@ -1,115 +1,59 @@
-import { useState, useEffect, lazy, Suspense } from 'react';
+import { useState, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Link, useLocation } from 'react-router-dom';
 import {
-  LayoutDashboard,
-  MapPin,
+  LayoutGrid,
   Package,
-  Store,
   Bike,
-  ShieldCheck,
-  Wallet,
-  Banknote,
-  Landmark,
-  Tags,
-  SlidersHorizontal,
-  MessagesSquare,
-  ChartColumn,
-  Bell,
+  Building2,
+  CreditCard,
+  AlertCircle,
   Settings,
-  History,
+  Plus,
   LogOut,
-  Menu,
-  X,
-  RefreshCw,
-  Radio,
-  ArrowRight,
   Eye,
   EyeOff,
+  ArrowRight,
+  X,
 } from 'lucide-react';
 import { Appearance, Brand, Boundary } from '@s2c/design-tokens/web';
-import { demo } from '@s2c/shared';
 import { api, state, patch, load, act } from './service';
+import { Dashboard } from './Dashboard';
 import { Content } from './Records';
+import { ADMIN_BATCHES, type AdminBatch } from './mockAdmin';
 import '@s2c/design-tokens/web.css';
 import './style.css';
-const Dashboard = lazy(() =>
-  import('./Dashboard').then((m) => ({ default: m.Dashboard })),
-);
-const pages = {
-  Dashboard: LayoutDashboard,
-  'Live Operations': MapPin,
-  Deliveries: Package,
-  Sellers: Store,
-  Riders: Bike,
-  'Rider Verification': ShieldCheck,
-  Payments: Wallet,
-  'COD Management': Banknote,
-  Settlements: Landmark,
-  Pricing: Tags,
-  'Assignment Settings': SlidersHorizontal,
-  Complaints: MessagesSquare,
-  Reports: ChartColumn,
-  Notifications: Bell,
-  Settings,
-  'Audit Logs': History,
-};
-const path = (p: string) =>
-  p === 'Dashboard' ? '/' : '/' + p.toLowerCase().replaceAll(' ', '-');
+
+const SIDEBAR_ITEMS = [
+  { name: 'Overview', path: '/', Icon: LayoutGrid },
+  { name: 'Batches', path: '/batches', Icon: Package },
+  { name: 'Riders', path: '/riders', Icon: Bike },
+  { name: 'Companies', path: '/companies', Icon: Building2 },
+  { name: 'Payments', path: '/payments', Icon: CreditCard },
+  { name: 'Disputes', path: '/disputes', Icon: AlertCircle },
+  { name: 'Settings', path: '/settings', Icon: Settings },
+] as const;
+
 function App() {
-  const { data, error, busy, offline } = state(),
-    [open, set] = useState(false),
-    [reveal, show] = useState(false),
-    location = useLocation(),
-    page =
-      Object.keys(pages).find((p) => path(p) === location.pathname) ||
-      'Dashboard';
-  const signed = !!data;
+  const { data, error, busy, offline } = state();
+  const [previewMode, setPreviewMode] = useState(true);
+  const [reveal, show] = useState(false);
+  const [newBatchOpen, setNewBatchOpen] = useState(false);
+  const [batches, setBatches] = useState<AdminBatch[]>(ADMIN_BATCHES);
+  const location = useLocation();
+
+  const currentItem =
+    SIDEBAR_ITEMS.find((item) => item.path === location.pathname) ||
+    SIDEBAR_ITEMS[0];
+  const page = currentItem.name;
+
+  const signedIn = !!data || previewMode;
+
   useEffect(() => {
-    if (signed) {
-      const sync = () => {
-        if (!state.getState().busy)
-          void load().catch(() => patch({ offline: true }));
-      };
-      const off = api.subscribe(sync, (online) => patch({ offline: !online }));
-      window.addEventListener('online', sync);
-      return () => {
-        off();
-        window.removeEventListener('online', sync);
-      };
-    }
-  }, [signed]);
-  useEffect(() => {
-    set(false);
-    patch({ error: '' });
     window.scrollTo(0, 0);
   }, [page]);
-  useEffect(() => {
-    if (!open) return;
-    const escape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') set(false);
-    };
-    window.addEventListener('keydown', escape);
-    const desktop = matchMedia('(min-width: 961px)');
-    const resize = () => {
-      if (desktop.matches) set(false);
-    };
-    desktop.addEventListener('change', resize);
-    const trigger = document.querySelector<HTMLButtonElement>(
-      'header button[aria-label="Navigation"]',
-    );
-    document
-      .querySelector<HTMLButtonElement>(
-        'aside button[aria-label="Close navigation"]',
-      )
-      ?.focus();
-    return () => {
-      window.removeEventListener('keydown', escape);
-      desktop.removeEventListener('change', resize);
-      trigger?.focus();
-    };
-  }, [open]);
-  if (!data)
+
+  if (!signedIn) {
     return (
       <main className="login">
         <div className="access">
@@ -135,12 +79,12 @@ function App() {
             }}
           >
             <div className="row">
-              <Brand />
+              <Brand subtitle="Admin Console" />
               <Appearance />
             </div>
-            <div className="stack login-title">
+            <div className="stack" style={{ gap: 4 }}>
               <h1>Operations sign in</h1>
-              <p>Manage deliveries, riders and settlements in Lahore.</p>
+              <p>Manage Lahore batches, riders, companies and payouts.</p>
             </div>
 
             <label>
@@ -149,8 +93,8 @@ function App() {
                 name="Phone"
                 type="tel"
                 required
+                placeholder="0300 0000000"
                 autoComplete="username"
-                defaultValue={api.mock ? demo.Admin : ''}
               />
             </label>
             <label>
@@ -160,8 +104,8 @@ function App() {
                   name="Password"
                   type={reveal ? 'text' : 'password'}
                   required
+                  placeholder="Enter password"
                   autoComplete="current-password"
-                  defaultValue={api.mock ? demo.password : ''}
                 />
                 <button
                   className="icon"
@@ -169,157 +113,176 @@ function App() {
                   aria-label={reveal ? 'Hide password' : 'Show password'}
                   onClick={() => show(!reveal)}
                 >
-                  {reveal ? <EyeOff /> : <Eye />}
+                  {reveal ? <EyeOff size={18} /> : <Eye size={18} />}
                 </button>
               </span>
             </label>
             {error && <p role="alert">{error}</p>}
             <button disabled={busy} className="primary">
               {busy ? 'Signing in…' : 'Sign in'}
-              <ArrowRight />
+              <ArrowRight size={16} />
             </button>
-            {api.mock && (
-              <small className="demo-note">
-                Demo account · All activity and payments are simulated.
-              </small>
-            )}
+            <button
+              type="button"
+              className="btn-outline"
+              onClick={() => setPreviewMode(true)}
+            >
+              Open UI preview
+            </button>
           </form>
         </div>
       </main>
     );
+  }
+
   return (
     <div className="shell">
-      {open && (
-        <button
-          aria-label="Dismiss menu"
-          className="scrim"
-          onClick={() => set(false)}
-        />
-      )}
-      <aside className={open ? 'open' : ''}>
-        <div className="row">
-          <Brand />
-          <button
-            className="mobile"
-            aria-label="Close navigation"
-            onClick={() => set(false)}
-          >
-            <X />
-          </button>
-        </div>
-        <nav>
-          {Object.entries(pages).map(([name, Icon], i) => (
-            <div key={name}>
-              {[0, 3, 6, 11].includes(i) && (
-                <small>
-                  {
-                    (
-                      {
-                        0: 'Operations',
-                        3: 'Network',
-                        6: 'Finance & rules',
-                        11: 'Workspace',
-                      } as Record<number, string>
-                    )[i]
-                  }
-                </small>
-              )}
-              <Link
-                aria-current={page === name ? 'page' : undefined}
-                onClick={() => set(false)}
-                to={path(name)}
-              >
-                <Icon />
-                {name}
-              </Link>
-            </div>
+      <aside>
+        <Brand subtitle="Admin Console" />
+        <nav aria-label="Admin navigation">
+          {SIDEBAR_ITEMS.map(({ name, path, Icon }) => (
+            <Link
+              key={name}
+              to={path}
+              aria-current={page === name ? 'page' : undefined}
+              title={name}
+            >
+              <Icon size={18} />
+              <span className="nav-label">{name}</span>
+            </Link>
           ))}
         </nav>
-        <button
-          onClick={() =>
-            act(async () => {
-              await api.call('auth/logout', undefined);
-              patch({ data: undefined });
-            })
-          }
-        >
-          <LogOut />
-          Log out
-        </button>
-      </aside>
-      <main inert={open}>
-        <header className="row">
-          <div className="flex items-center gap-2">
-            <button
-              className="mobile"
-              aria-expanded={open}
-              aria-label="Navigation"
-              onClick={() => set(!open)}
-            >
-              <Menu />
-            </button>
-            <MapPin size={18} />
-            Lahore
-            {api.mock && <small className="demo-label">Demo</small>}
+
+        <div className="sidebar-footer">
+          <div className="admin-profile">
+            <div className="avatar-chip">AL</div>
+            <div className="admin-copy">
+              <strong style={{ display: 'block', fontSize: 14 }}>Admin</strong>
+              <small>Lahore, Pakistan</small>
+            </div>
           </div>
-          <div className="flex items-center gap-1">
-            <button
-              aria-label="Refresh"
-              disabled={busy}
-              className="icon"
-              onClick={() => act(load)}
-            >
-              <RefreshCw />
-            </button>
+          <button
+            type="button"
+            className="btn-outline"
+            style={{ width: '100%', justifyContent: 'flex-start' }}
+            onClick={() => {
+              setPreviewMode(false);
+              patch({ data: undefined });
+            }}
+          >
+            <LogOut size={16} />
+            <span className="nav-label">Sign out</span>
+          </button>
+        </div>
+      </aside>
+
+      <main className="workspace">
+        {/* Top bar matching Reference Image 5 */}
+        <header className="top-bar">
+          <h1>{page}</h1>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <span className="date-pill">Tue, 3 Sep 2024 • Lahore, Pakistan</span>
             <Appearance />
-            <Link
-              className="icon"
-              aria-label="Notifications"
-              to="/notifications"
+            <button
+              type="button"
+              className="primary"
+              onClick={() => setNewBatchOpen(true)}
             >
-              <Bell />
-            </Link>
-            <Link className="tile" to="/settings" aria-label="Account">
-              {data.me.name
-                .split(' ')
-                .map((x) => x[0])
-                .join('')}
-            </Link>
+              <Plus size={16} />
+              New batch
+            </button>
           </div>
         </header>
-        <div className="workspace stack">
-          <div className="row">
-            <div>
-              <h1>{page === 'Dashboard' ? 'Operations overview' : page}</h1>
-              {api.mock && <small>Simulated operations and payments</small>}
-            </div>
-            {page === 'Dashboard' && (
-              <Link className="primary" to="/live-operations">
-                <Radio />
-                Live operations
-              </Link>
-            )}
-          </div>
-          {(error || offline) && (
-            <p role="alert">
-              {error || 'Connection interrupted. Refresh to check status.'}
-            </p>
-          )}
-          {['Dashboard', 'Reports'].includes(page) && (
-            <Suspense fallback={<p>Loading metrics…</p>}>
-              <Dashboard data={data} />
-            </Suspense>
-          )}
-          <Content
-            key={location.pathname + location.search}
-            page={page}
-            data={data}
-          />
-        </div>
+
+        {(error || offline) && (
+          <p role="alert">
+            {error || 'Connection interrupted. Refresh to check status.'}
+          </p>
+        )}
+
+        {page === 'Overview' ? (
+          <Dashboard batches={batches} />
+        ) : (
+          <Content page={page} data={data} batches={batches} />
+        )}
       </main>
+
+      {/* New Batch Dialog */}
+      {newBatchOpen && (
+        <dialog open onCancel={() => setNewBatchOpen(false)}>
+          <form
+            className="stack"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const fd = new FormData(e.currentTarget);
+              const company = String(fd.get('company') || 'Zainab Store');
+              const zone = String(fd.get('zone') || 'Gulberg') as AdminBatch['zone'];
+              const rider = 'Rider: ' + String(fd.get('rider') || 'Ahmed R.');
+              const stopsCount = Number(fd.get('stops') || 5);
+              const nextBatch: AdminBatch = {
+                id: 'B-' + (10235 + batches.length),
+                company,
+                rider,
+                zone,
+                stopsCount,
+                status: 'Active',
+                stops: [
+                  {
+                    index: 1,
+                    orderNo: 'S2C-88450',
+                    customer: 'Ayesha Khan',
+                    address: `${zone}, Lahore`,
+                    codMinor: 200000,
+                    status: 'Active',
+                  },
+                ],
+              };
+              setBatches((prev) => [nextBatch, ...prev]);
+              setNewBatchOpen(false);
+            }}
+          >
+            <div className="row">
+              <h2>Create new batch</h2>
+              <button
+                type="button"
+                className="icon"
+                aria-label="Close"
+                onClick={() => setNewBatchOpen(false)}
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <label>
+              Company
+              <input name="company" required placeholder="Zainab Store" />
+            </label>
+            <label>
+              Zone
+              <select name="zone" defaultValue="Gulberg">
+                <option value="Gulberg">Gulberg</option>
+                <option value="DHA">DHA</option>
+                <option value="Johar Town">Johar Town</option>
+                <option value="Model Town">Model Town</option>
+              </select>
+            </label>
+            <label>
+              Rider
+              <input name="rider" required placeholder="Ahmed R." />
+            </label>
+            <label>
+              Stops (min 5)
+              <input name="stops" type="number" min={5} max={10} defaultValue={5} />
+            </label>
+            <button type="submit" className="primary">
+              Create batch
+            </button>
+          </form>
+        </dialog>
+      )}
     </div>
   );
 }
+
 createRoot(document.getElementById('root')!).render(
   <Boundary>
     <BrowserRouter>

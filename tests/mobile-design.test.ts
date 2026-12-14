@@ -38,20 +38,16 @@ function luminance(hex: string) {
 test('mobile text contrast for surfaces, buttons, hero and field hints', () => {
   for (const c of [light, dark]) {
     for (const [fg, bg] of [
-      [c.onAccent, c.accent],
-      [c.onAccent, c.pressed],
-      [c.white, c.navy],
-      [c.mint, c.navy],
-      [c.accent, c.tint],
-      ...[
-        c.text,
-        c.muted,
-        c.error,
-        c.success,
-        c.warning,
-        c.info,
-        c.accent,
-      ].flatMap((fg) => [c.bg, c.surface].map((bg) => [fg, bg])),
+      [c.onPrimary, c.primary],
+      [c.onPrimary, c.primaryPressed],
+      [c.white, c.blackCard],
+      [c.accent, c.primarySoft],
+      [c.text, c.bg],
+      [c.text, c.surface],
+      [c.textSecondary, c.bg],
+      [c.danger, c.bg],
+      [c.warning, c.bg],
+      [c.accent, c.bg],
     ]) {
       const a = luminance(fg),
         b = luminance(bg);

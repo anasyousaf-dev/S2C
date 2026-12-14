@@ -1,26 +1,28 @@
-import { PlanTrip } from './TripTools';
-import { ActiveTrips } from './ActiveTrips';
-import { balances } from './balances';
-import { Pressable, View, useWindowDimensions } from 'react-native';
+import { Pressable, View } from 'react-native';
 import {
-  PackageCheck,
   Clock3,
-  Truck,
-  CircleAlert,
-  Wallet,
-  ChevronRight,
+  ClipboardList,
+  CalendarCheck2,
+  CornerUpLeft,
+  Package,
 } from 'lucide-react-native';
-
-import { Job, active, stages, money } from '@s2c/shared';
-import { useApp, go, patch } from './store';
-import { T, H, Sub, Panel, Row, styles, useTheme } from './ui';
+import { Job, active, stages, money, date } from '@s2c/shared';
+import { useApp, go, patch, openJob } from './store';
+import { balances } from './balances';
+import { ActiveBatchCard } from './ActiveTrips';
+import { MOCK_SELLER_DASHBOARD } from './mockUi';
+import { T, H, Sub, Panel, StatusPill, useTheme } from './ui';
 
 export const groups = {
   Active: active,
+  Delivered: (j: Job) => j.status === 'Delivered',
+  Returned: (j: Job) =>
+    j.status === 'Returned' ||
+    j.status === 'Returning to seller' ||
+    j.status === 'Failed delivery',
   Pending: (j: Job) => stages.indexOf(j.status) < 4,
-  Completed: (j: Job) => j.status === 'Delivered',
-  Failed: (j: Job) => j.status === 'Failed delivery',
 };
+
 export function matches(j: Job, filter: string) {
   return (
     filter === 'All' ||
@@ -29,102 +31,245 @@ export function matches(j: Job, filter: string) {
       : j.status === filter)
   );
 }
+
 export function showJobs(filter = 'All') {
   patch({ filter, query: '' });
   go('Deliveries', true);
 }
+
 export function SellerSummary() {
-  const { jobs } = useApp().data!,
-    c = useTheme(),
-    { width, fontScale } = useWindowDimensions();
-  const { pending, paid } = balances(jobs);
-  const icons = [Truck, Clock3, PackageCheck, CircleAlert],
-    colors = [c.info, c.warning, c.success, c.error];
+  const { me, jobs } = useApp().data!;
+  const c = useTheme();
+  const { pending } = balances(jobs);
+
+  const isPreview = me.id.startsWith('preview-');
+  const codMinor =
+    !isPreview && pending > 0
+      ? pending
+      : MOCK_SELLER_DASHBOARD.codToReceiveMinor;
+  const totalOrders =
+    !isPreview && jobs.length > 0
+      ? jobs.length
+      : MOCK_SELLER_DASHBOARD.ordersCount;
+  const deliveredCount =
+    !isPreview && jobs.length > 0
+      ? jobs.filter((j) => j.status === 'Delivered').length
+      : MOCK_SELLER_DASHBOARD.deliveredCount;
+  const returnsCount =
+    !isPreview && jobs.length > 0
+      ? jobs.filter(groups.Returned).length
+      : MOCK_SELLER_DASHBOARD.returnsCount;
+
+  const recentJobs = jobs.slice(0, 3);
+  const storeName = me.business || me.name || 'Zainab Store';
+
+  const stats = [
+    {
+      label: 'Orders',
+      value: totalOrders,
+      Icon: ClipboardList,
+      filter: 'All',
+    },
+    {
+      label: 'Delivered',
+      value: deliveredCount,
+      Icon: CalendarCheck2,
+      filter: 'Delivered',
+    },
+    {
+      label: 'Returns',
+      value: returnsCount,
+      Icon: CornerUpLeft,
+      filter: 'Returned',
+    },
+  ];
+
   return (
-    <>
-      <PlanTrip />
-      <ActiveTrips jobs={jobs.filter(active)} />
-      <Row>
-        <H>Deliveries</H>
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => showJobs()}
-          style={[styles.row, { gap: 4, minHeight: 48 }]}
-        >
-          <T size={15} bold color={c.accent}>
-            View all
-          </T>
-          <ChevronRight size={16} color={c.accent} />
-        </Pressable>
-      </Row>
-      <View
-        style={{
-          flexDirection: 'row',
-          flexWrap: 'wrap',
-          overflow: 'hidden',
-          borderRadius: 16,
-          borderColor: c.border,
-          borderWidth: 1,
-          backgroundColor: c.surface,
-          paddingVertical: 8,
-        }}
-      >
-        {Object.entries(groups).map(([key, fn], i) => {
-          const Icon = icons[i],
-            count = jobs.filter(fn).length;
-          return (
-            <Pressable
-              key={key}
-              accessibilityLabel={key + ' deliveries, ' + count}
-              accessibilityRole="button"
-              onPress={() => showJobs(key)}
-              style={({ pressed }) => ({
-                gap: 4,
-                paddingVertical: 4,
-                alignItems: 'center',
-                flexBasis: width / fontScale < 368 ? '50%' : '25%',
-                backgroundColor: pressed ? c.tint : c.surface,
-              })}
-            >
-              <Icon size={21} color={colors[i]} />
-              <T size={21} bold>
-                {count}
-              </T>
-              <T size={13} color={c.muted}>
-                {key}
-              </T>
-            </Pressable>
-          );
-        })}
-      </View>
+    <View style={{ gap: 20 }}>
+      {/* Greeting */}
+      <T size={18} semibold color={c.text}>
+        Assalam-o-Alaikum, {storeName}
+      </T>
+
+      {/* Solid violet COD hero card (tap -> Wallet) */}
       <Pressable
         accessibilityRole="button"
-        style={({ pressed }) => ({ opacity: pressed ? 0.75 : 1 })}
+        accessibilityLabel={`COD to receive ${money(codMinor)}, ${MOCK_SELLER_DASHBOARD.payoutTiming}. Open wallet`}
         onPress={() => go('Payments', true)}
+        style={({ pressed }) => ({ opacity: pressed ? 0.9 : 1 })}
       >
-        <Panel>
-          <Row>
-            <View style={styles.row}>
-              <Wallet size={21} color={c.accent} />
-              <T bold>Cash on delivery</T>
-            </View>
-            <ChevronRight size={19} color={c.muted} />
-          </Row>
-          <Row>
-            {[
-              ['Pending settlement', money(pending)],
-              ['Settled COD', money(paid)],
-            ].map(([label, amount]) => (
-              <View key={label} style={{ flexGrow: 1, gap: 4 }}>
-                <Sub>{label}</Sub>
-                <T bold size={20} color={c.accent}>
-                  {amount}
-                </T>
-              </View>
-            ))}
-          </Row>
+        <Panel variant="primary" padding={20}>
+          <T size={13} color={c.primarySoft}>
+            COD to receive
+          </T>
+          <T size={28} bold color={c.onPrimary}>
+            {money(codMinor)}
+          </T>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <Clock3 size={15} color={c.onPrimary} />
+            <T size={13} color={c.onPrimary}>
+              {MOCK_SELLER_DASHBOARD.payoutTiming}
+            </T>
+          </View>
         </Panel>
       </Pressable>
-    </>
+
+      {/* 3 lavender stat boxes */}
+      <View style={{ flexDirection: 'row', gap: 12 }}>
+        {stats.map(({ label, value, Icon, filter }) => (
+          <Pressable
+            key={label}
+            accessibilityRole="button"
+            accessibilityLabel={`${label}, ${value}`}
+            onPress={() => showJobs(filter)}
+            style={({ pressed }) => ({
+              flex: 1,
+              backgroundColor: pressed ? c.primarySoft : c.surface,
+              borderRadius: 16,
+              borderWidth: 1,
+              borderColor: c.border,
+              paddingVertical: 16,
+              paddingHorizontal: 10,
+              alignItems: 'center',
+              gap: 6,
+            })}
+          >
+            <Icon size={22} color={c.primary} />
+            <T size={13} color={c.textSecondary}>
+              {label}
+            </T>
+            <T size={20} bold color={c.text}>
+              {value}
+            </T>
+          </Pressable>
+        ))}
+      </View>
+
+      {/* Active batch card */}
+      <ActiveBatchCard
+        riderName={MOCK_SELLER_DASHBOARD.activeBatch.riderName}
+        deliveredCount={MOCK_SELLER_DASHBOARD.activeBatch.deliveredCount}
+        totalCount={MOCK_SELLER_DASHBOARD.activeBatch.totalCount}
+        onPress={() => {
+          const activeJob = jobs.find(active);
+          if (activeJob) openJob(activeJob.id);
+          else showJobs('Active');
+        }}
+      />
+
+      {/* Recent orders */}
+      <View style={{ gap: 12 }}>
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+          }}
+        >
+          <H>Recent orders</H>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => showJobs('All')}
+            style={{ paddingVertical: 4, paddingHorizontal: 4 }}
+          >
+            <T size={13} semibold color={c.primary}>
+              View all
+            </T>
+          </Pressable>
+        </View>
+
+        <View
+          style={{
+            backgroundColor: c.card,
+            borderRadius: 16,
+            borderWidth: 1,
+            borderColor: c.border,
+            overflow: 'hidden',
+          }}
+        >
+          {recentJobs.length > 0
+            ? recentJobs.map((j, idx) => (
+                <Pressable
+                  key={j.id}
+                  accessibilityRole="button"
+                  onPress={() => openJob(j.id)}
+                  style={({ pressed }) => ({
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 12,
+                    padding: 16,
+                    backgroundColor: pressed ? c.surface : c.card,
+                    borderTopWidth: idx === 0 ? 0 : 1,
+                    borderColor: c.border,
+                  })}
+                >
+                  <View
+                    style={{
+                      width: 36,
+                      height: 36,
+                      borderRadius: 10,
+                      backgroundColor: c.primarySoft,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <Package size={18} color={c.primary} />
+                  </View>
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <T size={15} semibold color={c.text}>
+                      {j.id}
+                    </T>
+                    <Sub size={12}>
+                      • {j.quote.km}km • {date(j.created)}
+                    </Sub>
+                  </View>
+                  <StatusPill
+                    value={
+                      j.status === 'Delivered' ? 'Completed' : j.status
+                    }
+                  />
+                </Pressable>
+              ))
+            : MOCK_SELLER_DASHBOARD.recentOrders.map((o, idx) => (
+                <Pressable
+                  key={o.id}
+                  accessibilityRole="button"
+                  onPress={() => showJobs('All')}
+                  style={({ pressed }) => ({
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 12,
+                    padding: 16,
+                    backgroundColor: pressed ? c.surface : c.card,
+                    borderTopWidth: idx === 0 ? 0 : 1,
+                    borderColor: c.border,
+                  })}
+                >
+                  <View
+                    style={{
+                      width: 36,
+                      height: 36,
+                      borderRadius: 10,
+                      backgroundColor: c.primarySoft,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <Package size={18} color={c.primary} />
+                  </View>
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <T size={15} semibold color={c.text}>
+                      {o.id}
+                    </T>
+                    <Sub size={12}>
+                      • {o.distanceLabel} • {o.timeLabel}
+                    </Sub>
+                  </View>
+                  <StatusPill value={o.status} />
+                </Pressable>
+              ))}
+        </View>
+      </View>
+    </View>
   );
 }

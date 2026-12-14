@@ -5,44 +5,57 @@ import {
   Route,
   Routes,
   useParams,
-  Link,
 } from 'react-router-dom';
 import {
-  CheckCircle2,
   Bike,
   Store,
-  Wallet,
   ChevronDown,
   MessageCircle,
   ShieldCheck,
   Clock3,
-  Package,
+  KeyRound,
 } from 'lucide-react';
 import { money, services, PublicTrack, errorText } from '@s2c/shared';
-import { Brand, Boundary, Appearance, DemoMap } from '@s2c/design-tokens/web';
+import {
+  Brand,
+  Boundary,
+  Appearance,
+  DemoMap,
+  Status,
+  ErrorState,
+  LoadingSkeleton,
+} from '@s2c/design-tokens/web';
+import { MOCK_TRACKING_ORDER } from './mockTracking';
 import '@s2c/design-tokens/web.css';
 import './style.css';
+
 const env = import.meta.env;
 const api = services({
   url: env.VITE_API_URL,
   mock: env.DEV && env.VITE_USE_MOCK_API !== 'false',
 });
+
 function Track() {
-  const { trackingToken: token = '' } = useParams(),
-    [record, set] = useState<PublicTrack>(),
-    [error, fail] = useState(''),
-    [attempt, retry] = useState(0),
-    [sending, send] = useState(false),
-    [message, report] = useState('');
+  const { trackingToken: token = '' } = useParams();
+  const [record, set] = useState<PublicTrack>();
+  const [error, fail] = useState('');
+  const [loading, setLoading] = useState(Boolean(token));
+  const [attempt, retry] = useState(0);
+  const [sending, send] = useState(false);
+  const [message, report] = useState('');
+
   useEffect(() => {
-    set(undefined);
+    if (!token) {
+      set(undefined);
+      fail('');
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
     fail('');
     report('');
     const ctrl = new AbortController();
-    let pending = false;
     async function sync() {
-      if (!token || pending || document.hidden) return;
-      pending = true;
       try {
         const result = await api.call('tracking/view', { token }, ctrl.signal);
         if (!ctrl.signal.aborted) {
@@ -55,206 +68,239 @@ function Track() {
           set(undefined);
         }
       } finally {
-        pending = false;
+        if (!ctrl.signal.aborted) setLoading(false);
       }
     }
     void sync();
-    const t = setInterval(sync, api.mock ? 5000 : 30000);
-    document.addEventListener('visibilitychange', sync);
-    return () => {
-      ctrl.abort();
-      clearInterval(t);
-      document.removeEventListener('visibilitychange', sync);
-    };
+    return () => ctrl.abort();
   }, [token, attempt]);
-  if (!token || error)
+
+  if (token && error) {
     return (
-      <section className="panel stack">
-        <Package />
-        <h1>{token ? 'Tracking unavailable' : 'Track a delivery'}</h1>
-        <p role="alert">{error || 'Open the private link from your seller.'}</p>
-        {token && (
-          <button className="primary" onClick={() => retry(attempt + 1)}>
-            Retry
-          </button>
-        )}
-        {api.mock && <Link to="/track/lahore-demo">Open sample delivery</Link>}
+      <section className="panel">
+        <ErrorState
+          message={error}
+          onRetry={() => retry((n) => n + 1)}
+        />
       </section>
     );
-  if (!record)
-    return (
-      <section className="panel" role="status">
-        Retrieving your delivery…
-      </section>
-    );
-  const zone = 'Asia/Karachi';
-  const day = (time: number) =>
-    new Date(time).toLocaleDateString('en-GB', {
-      timeZone: zone,
-      day: 'numeric',
-      month: 'short',
-    });
-  const clock = (time: number) =>
-    new Date(time).toLocaleTimeString('en-US', {
-      timeZone: zone,
-      hour: 'numeric',
-      minute: '2-digit',
-    });
-  const stale = !record.updated || Date.now() - record.updated > 90000;
+  }
+
+  if (token && loading) {
+    return <LoadingSkeleton rows={5} />;
+  }
+
+  const orderNo = token ? MOCK_TRACKING_ORDER.orderNo : MOCK_TRACKING_ORDER.orderNo;
+  const business = record?.business || MOCK_TRACKING_ORDER.business;
+  const status = record?.status || MOCK_TRACKING_ORDER.status;
+  const riderFirstName =
+    record?.rider?.split(' ')[0] || MOCK_TRACKING_ORDER.riderFirstName;
+  const codMinor = record ? record.cod : MOCK_TRACKING_ORDER.codMinor;
+  const unpaidCod = codMinor > 0 && status !== 'Delivered';
+
+  const steps = record
+    ? [
+        { label: 'Order created', time: 'Recorded', completed: true },
+        {
+          label: 'Rider assigned',
+          time: record.rider ? `Rider ${riderFirstName}` : 'Pending',
+          completed: record.history.length >= 2,
+        },
+        {
+          label: 'Picked up',
+          time: 'Parcel sealed & verified',
+          completed: record.history.length >= 3,
+        },
+        {
+          label: 'Out for delivery',
+          time: MOCK_TRACKING_ORDER.updatedText,
+          completed: ['Out for delivery', 'Arrived at destination', 'Delivered'].includes(
+            record.status,
+          ),
+          current: record.status === 'Out for delivery',
+        },
+        {
+          label: 'Delivered',
+          time: record.status === 'Delivered' ? 'Handed over' : 'Pending',
+          completed: record.status === 'Delivered',
+        },
+      ]
+    : MOCK_TRACKING_ORDER.steps;
+
   return (
-    <>
-      <div className="tracker">
-        <section className="panel stack trip">
-          <div className="row source">
-            <span>
-              <Store size={18} />
-              <b>{record.business}</b>
-            </span>
-            <small>Parcel tracking</small>
+    <div className="stack" style={{ gap: 16 }}>
+      {/* Order summary header */}
+      <section className="panel stack">
+        <div className="row">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <Store size={16} color="var(--primary)" />
+            <strong>{business}</strong>
           </div>
-          <div className="arrival">
-            <h1>{record.status}</h1>
-            {record.eta && !stale && (
-              <p>
-                <Clock3 size={18} />
-                Estimated arrival{' '}
-                <strong>
-                  {day(record.eta) === day(Date.now())
-                    ? 'Today'
-                    : day(record.eta)}
-                  , {clock(record.eta)}
-                </strong>
-              </p>
-            )}
+          <Status value={status} />
+        </div>
+
+        <div>
+          <small>Order number</small>
+          <h1>{orderNo}</h1>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <Clock3 size={15} color="var(--primary)" />
+          <p>
+            Estimated arrival: <strong>{MOCK_TRACKING_ORDER.etaText}</strong>
+          </p>
+        </div>
+
+        <DemoMap progress={0.62} />
+
+        <div className="row" style={{ paddingTop: 4 }}>
+          <span
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 8,
+              fontWeight: 600,
+              fontSize: 14,
+            }}
+          >
+            <Bike size={18} color="var(--primary)" />
+            Rider • {riderFirstName}
+          </span>
+          <small>{MOCK_TRACKING_ORDER.updatedText}</small>
+        </div>
+      </section>
+
+      {/* Delivery code hint card */}
+      {status !== 'Delivered' && (
+        <section className="code-card">
+          <div className="row">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <KeyRound size={18} color="var(--primary)" />
+              <h2>Delivery code</h2>
+            </div>
+            <Status value="OTP Proof" />
           </div>
-          {api.mock && record.location ? (
-            <DemoMap
-              progress={Math.max(
-                0,
-                Math.min(1, (31.501 - record.location.latitude) * 140),
-              )}
-            />
-          ) : (
-            <p>Route map unavailable. Check the latest update below.</p>
-          )}
-          <div className="row rider">
-            <span>
-              <Bike size={22} />
-              {record.rider ? 'Rider · ' + record.rider : 'Awaiting rider'}
-            </span>
-            <small>
-              {stale
-                ? 'Location unavailable or stale'
-                : 'Updated ' + clock(record.updated!)}
-            </small>
+          <p>Give this code to the rider only after inspecting your parcel.</p>
+          <div className="code-digits" aria-label={`Delivery code ${MOCK_TRACKING_ORDER.deliveryCode}`}>
+            {MOCK_TRACKING_ORDER.deliveryCode.split('').map((digit, i) => (
+              <div key={i} className="code-box">
+                {digit}
+              </div>
+            ))}
           </div>
         </section>
-        <section className="panel stack progress">
-          <h2>Delivery progress</h2>
-          {[...record.history].reverse().map((h, i) => (
+      )}
+
+      {/* COD amount card if unpaid */}
+      {unpaidCod && (
+        <section className="cod-card">
+          <small>Cash on delivery (unpaid)</small>
+          <strong>{money(codMinor)}</strong>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 4 }}>
+            <ShieldCheck size={16} />
+            <p>Pay cash or Raast at the doorstep upon handover.</p>
+          </div>
+        </section>
+      )}
+
+      {/* Vertical status timeline */}
+      <section className="panel stack">
+        <h2>Delivery status</h2>
+        <div className="timeline">
+          {steps.map((step) => (
             <div
-              className="event"
-              key={i}
-              aria-current={i === 0 ? 'step' : undefined}
+              key={step.label}
+              className={'step-row' + (step.completed ? ' completed' : '')}
+              aria-current={step.current ? 'step' : undefined}
             >
-              <CheckCircle2 />
-              <div>
-                <b>{h.status}</b>
-                <p>
-                  {day(h.at)} · {clock(h.at)}
-                </p>
+              <div className="step-track">
+                <span className="step-dot" />
+              </div>
+              <div style={{ display: 'grid', gap: 2 }}>
+                <strong
+                  style={{
+                    fontSize: 14,
+                    color: step.completed
+                      ? 'var(--text)'
+                      : 'var(--textSecondary)',
+                  }}
+                >
+                  {step.label}
+                </strong>
+                <small>{step.time}</small>
               </div>
             </div>
           ))}
-        </section>
-        <div className="stack payment">
-          <section className="panel stack">
-            <Wallet />
-            <p>
-              {record.status === 'Delivered'
-                ? 'Delivery complete'
-                : record.cod
-                  ? 'Cash on delivery'
-                  : 'Payment'}
-            </p>
-            <h2>{record.cod ? money(record.cod) : 'Prepaid'}</h2>
-            {record.status === 'Arrived at destination' ||
-            record.status === 'Out for delivery' ? (
-              <div className="advice">
-                <ShieldCheck size={21} />
-                <span>
-                  Check your parcel first. Share the delivery code only at
-                  handover.
-                </span>
-              </div>
-            ) : null}
-          </section>
-          <details className="panel">
-            <summary>
-              <MessageCircle size={19} />
-              Report an issue
-              <ChevronDown size={18} />
-            </summary>
-            <form
-              className="stack"
-              onSubmit={async (e) => {
-                e.preventDefault();
-                const form = e.currentTarget;
-                send(true);
-                try {
-                  await api.call('support/report', {
-                    token,
-                    Details: String(new FormData(form).get('details')),
-                    Type: 'Customer',
-                  });
-                  report('Report received.');
-                  form.reset();
-                } catch (e) {
-                  report(errorText(e));
-                } finally {
-                  send(false);
-                }
-              }}
-            >
-              <label>
-                What went wrong?
-                <textarea
-                  required
-                  minLength={5}
-                  maxLength={600}
-                  name="details"
-                />
-              </label>
-              <button className="primary" disabled={sending}>
-                Send report
-              </button>
-              <p role="status">{message}</p>
-            </form>
-          </details>
         </div>
-      </div>
-    </>
+      </section>
+
+      {/* Report an issue */}
+      <details className="panel">
+        <summary>
+          <MessageCircle size={18} color="var(--primary)" />
+          Report an issue
+          <ChevronDown size={16} color="var(--textSecondary)" />
+        </summary>
+        <form
+          className="stack"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            const form = e.currentTarget;
+            send(true);
+            try {
+              if (token) {
+                await api.call('support/report', {
+                  token,
+                  Details: String(new FormData(form).get('details')),
+                  Type: 'Customer',
+                });
+              }
+              report('Report received.');
+              form.reset();
+            } catch (err) {
+              report(errorText(err));
+            } finally {
+              send(false);
+            }
+          }}
+        >
+          <label>
+            What went wrong?
+            <textarea
+              required
+              minLength={5}
+              maxLength={600}
+              name="details"
+              placeholder="Describe the parcel or delivery issue"
+            />
+          </label>
+          <button className="primary" disabled={sending}>
+            Send report
+          </button>
+          {message && <p role="status">{message}</p>}
+        </form>
+      </details>
+    </div>
   );
 }
+
 function App() {
   return (
-    <main className="stack">
+    <main>
       <header className="row">
-        <Brand />
-        <div className="row">
-          {api.mock && <small className="demo">Simulated GPS & COD</small>}
-          <Appearance />
-        </div>
+        <Brand subtitle="Lahore • Tracking" />
+        <Appearance />
       </header>
 
       <Routes>
         <Route path="/track/:trackingToken" element={<Track />} />
         <Route path="*" element={<Track />} />
       </Routes>
-      <footer>Seller to Customer · Lahore · Pakistan time</footer>
+      <footer>S2C • Seller to Customer • Lahore, Pakistan</footer>
     </main>
   );
 }
+
 createRoot(document.getElementById('root')!).render(
   <Boundary>
     <BrowserRouter>

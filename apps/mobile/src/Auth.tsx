@@ -1,71 +1,126 @@
+import React, { useEffect, useState } from 'react';
+import { View, Keyboard, Pressable } from 'react-native';
 import {
   Store,
   Bike,
   ShieldCheck,
   UserRound,
   KeyRound,
-  Paperclip,
-  CheckCircle2,
 } from 'lucide-react-native';
-import { View, Keyboard } from 'react-native';
-import React from 'react';
+import { phone, type Fields } from '@s2c/shared';
 import { Welcome, Roles } from './Welcome';
-
-import { phone, demo } from '@s2c/shared';
-import { B, Sub, Form, Check, useTheme, T } from './ui';
+import {
+  B,
+  Sub,
+  Input,
+  Check,
+  OtpBoxes,
+  Select,
+  Panel,
+  useTheme,
+  T,
+} from './ui';
 import {
   api,
-  mock,
   go,
   field,
   patch,
   useApp,
   refresh,
   run,
-  required,
   saveToken,
 } from './store';
+
+const VEHICLE_TYPES = ['Motorcycle', 'Bicycle', 'Car', 'Loader'];
+
 export function Auth() {
   const c = useTheme();
-  const { page, f, step, busy } = useApp(),
-    rider = f.Role === 'Rider';
-  const seller = [
-    ['Name', 'Phone', 'Email', 'Password'],
-    ['Business', 'Pickup address'],
-  ];
-  const steps = rider
-    ? [
-        seller[0],
-        ['CNIC', 'Driving licence', 'Vehicle registration', 'Motorcycle'],
-        ['Emergency contact', 'Payout details'],
-      ]
-    : seller;
-  const register = page === 'Register',
-    login = page === 'Sign in',
-    verify = page === 'Verify phone';
-  const labels = register
-    ? steps[step]
-    : login
-      ? ['Phone', 'Password']
-      : verify
-        ? f.flow === 'Reset'
-          ? ['OTP', 'Password']
-          : ['OTP']
-        : ['Phone'];
+  const { page, f, step, busy, error } = useApp();
+  const rider = f.Role === 'Rider';
+  const register = page === 'Register';
+  const login = page === 'Sign in';
+  const verify = page === 'Verify phone';
+  const [fieldErrors, setFieldErrors] = useState<Fields>({});
+  const [resendSeconds, setResendSeconds] = useState(30);
+
+  useEffect(() => {
+    setFieldErrors({});
+  }, [page, step, f.Role]);
+
+  useEffect(() => {
+    if (!verify) return;
+    setResendSeconds(30);
+    const id = setInterval(() => {
+      setResendSeconds((s) => (s > 0 ? s - 1 : 0));
+    }, 1000);
+    return () => clearInterval(id);
+  }, [verify]);
+
+  if (page === 'Welcome') return <Welcome />;
+  if (page === 'Choose your role') return <Roles />;
+
+  function updateField(key: string, val: string) {
+    field(key, val);
+    if (fieldErrors[key]) {
+      setFieldErrors((prev) => {
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      });
+    }
+  }
+
+  function validate(): boolean {
+    const errs: Fields = {};
+    if (login) {
+      if (!f.Phone?.trim()) errs.Phone = 'Enter your phone number.';
+      else if (!phone(f.Phone))
+        errs.Phone = 'Use a Pakistani mobile number (03XX XXXXXXX).';
+      if (!f.Password?.trim()) errs.Password = 'Enter your password.';
+      else if (f.Password.length < 8)
+        errs.Password = 'Password must be at least 8 characters.';
+    } else if (register) {
+      if (!f.Name?.trim()) errs.Name = 'Enter your full name.';
+      if (!f.Phone?.trim()) errs.Phone = 'Enter your phone number.';
+      else if (!phone(f.Phone))
+        errs.Phone = 'Use a Pakistani mobile number (03XX XXXXXXX).';
+      if (!f.Password?.trim()) errs.Password = 'Create a password.';
+      else if (f.Password.length < 8)
+        errs.Password = 'Password must be at least 8 characters.';
+      if (rider && !f.Vehicle?.trim()) {
+        errs.Vehicle = 'Select your vehicle type.';
+      }
+      if (!rider && !f.Business?.trim()) {
+        errs.Business = 'Enter your store or company name.';
+      }
+      if (f.Terms !== 'Yes') {
+        errs.Terms = 'Please agree to the terms to continue.';
+      }
+    } else if (verify) {
+      if (!f.OTP || f.OTP.length < 4) {
+        errs.OTP = 'Enter the verification code sent to your phone.';
+      }
+      if (f.flow === 'Reset' && (!f.Password || f.Password.length < 8)) {
+        errs.Password = 'Choose a new password with at least 8 characters.';
+      }
+    } else {
+      if (!f.Phone?.trim()) errs.Phone = 'Enter your registered phone number.';
+      else if (!phone(f.Phone))
+        errs.Phone = 'Use a Pakistani mobile number (03XX XXXXXXX).';
+    }
+    setFieldErrors(errs);
+    return Object.keys(errs).length === 0;
+  }
+
   function submit() {
     Keyboard.dismiss();
+    if (!validate()) return;
     void run(async () => {
-      required(f, labels);
-      if (!phone(f.Phone)) throw Error('Use a number like 03000000001.');
-      if (f.Password && f.Password.length < 8)
-        throw Error('Use at least 8 characters.');
-      if (register && !/^\S+@\S+\.\S+$/.test(f.Email))
-        throw Error('Check your email.');
       if (login) {
         const result = await api.call('auth/login', {
           Phone: f.Phone,
           Password: f.Password,
-          Role: f.Role,
+          Role: f.Role || 'Seller',
         });
         await saveToken(result.token);
         await refresh();
@@ -73,273 +128,325 @@ export function Auth() {
         go('Home', true);
         return;
       }
-      if (register && step === 1 && rider) {
-        if (!/^\d{13}$/.test(f.CNIC) || !f.Front || !f.Back || !f.Photo)
-          throw Error('Enter 13 sample digits and attach all three samples.');
-      }
-      if (register && step < steps.length - 1) {
-        patch({ step: step + 1 });
-        return;
-      }
-      if (register && rider && !phone(f['Emergency contact']))
-        throw Error('Check your emergency number.');
-      if (register && f.Terms !== 'Yes')
-        throw Error('Review and agree to the terms.');
       if (verify) {
-        if (f.flow === 'Reset')
+        if (f.flow === 'Reset') {
           await api.call('auth/reset', {
-            Role: f.Role,
+            Role: f.Role || 'Seller',
             Phone: f.Phone,
             Password: f.Password,
             OTP: f.OTP,
           });
-        else await api.call('auth/register', f);
-        patch({ step: 0, f: { Phone: f.Phone, Role: f.Role } });
+        } else {
+          await api.call('auth/register', {
+            ...f,
+            Role: f.Role || 'Seller',
+            Email: f.Email || 'account@s2c.pk',
+            Motorcycle: f.Vehicle || 'Motorcycle',
+            'Pickup address': f['Pickup address'] || 'Gulberg III, Lahore',
+          });
+        }
+        patch({ step: 0, f: { Phone: f.Phone, Role: f.Role || 'Seller' } });
         go('Sign in', true);
         return;
       }
-      await api.call('auth/otp', { Phone: f.Phone, Role: f.Role });
+      await api.call('auth/otp', {
+        Phone: f.Phone,
+        Role: f.Role || 'Seller',
+      });
       field('flow', register ? 'Register' : 'Reset');
       go('Verify phone');
     });
   }
-  if (page === 'Welcome') return <Welcome />;
-  if (page === 'Choose your role') return <Roles />;
+
+  const otpInvalid = verify && (!!fieldErrors.OTP || !!error);
+
   return (
-    <>
+    <View style={{ gap: 20 }}>
       {login ? (
-        <>
-          <View style={{ gap: 6, paddingVertical: 8 }}>
-            <T bold size={31}>
-              Welcome back
+        <View style={{ gap: 16 }}>
+          <View style={{ gap: 4 }}>
+            <T bold size={22}>
+              Sign in
             </T>
-            <Sub>
+            <Sub size={14}>
               {rider
-                ? 'Sign in to manage your rides.'
-                : 'Sign in to manage your deliveries.'}
+                ? 'Access your Lahore delivery batches and wallet.'
+                : 'Manage orders, labels and COD payouts.'}
             </Sub>
           </View>
           <View
             style={{
               flexDirection: 'row',
-              gap: 4,
+              gap: 6,
               padding: 4,
-              backgroundColor: c.secondary,
-              borderRadius: 20,
+              backgroundColor: c.inputFill,
+              borderRadius: 12,
+              borderWidth: 1,
+              borderColor: c.border,
             }}
           >
-            {['Seller', 'Rider'].map((Role) => (
-              <View key={Role} style={{ flex: 1 }}>
-                <B
-                  title={Role}
-                  icon={
-                    Role === 'Seller' ? (
-                      <Store
-                        size={19}
-                        color={Role === f.Role ? c.onAccent : c.accent}
-                      />
-                    ) : (
-                      <Bike
-                        size={19}
-                        color={Role === f.Role ? c.onAccent : c.accent}
-                      />
-                    )
-                  }
-                  kind={Role === f.Role ? 'primary' : 'link'}
-                  selected={Role === f.Role}
-                  on={() => {
-                    if (Role !== f.Role) patch({ f: { Role }, error: '' });
+            {(['Seller', 'Rider'] as const).map((roleOption) => {
+              const activeRole = (f.Role || 'Seller') === roleOption;
+              const Icon = roleOption === 'Seller' ? Store : Bike;
+              return (
+                <Pressable
+                  key={roleOption}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: activeRole }}
+                  onPress={() => {
+                    if (!activeRole) {
+                      patch({ f: { Role: roleOption }, error: '' });
+                    }
                   }}
-                />
-              </View>
-            ))}
+                  style={{
+                    flex: 1,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 6,
+                    minHeight: 40,
+                    borderRadius: 10,
+                    backgroundColor: activeRole ? c.primary : 'transparent',
+                  }}
+                >
+                  <Icon
+                    size={16}
+                    color={activeRole ? c.onPrimary : c.textSecondary}
+                  />
+                  <T
+                    size={14}
+                    semibold
+                    color={activeRole ? c.onPrimary : c.textSecondary}
+                  >
+                    {roleOption}
+                  </T>
+                </Pressable>
+              );
+            })}
           </View>
-        </>
+        </View>
       ) : (
-        <View style={{ gap: 8 }}>
+        <View style={{ gap: 10 }}>
           <View
             style={{
-              padding: 14,
-              backgroundColor: c.tint,
-              borderRadius: 20,
-              alignSelf: 'flex-start',
+              width: 44,
+              height: 44,
+              borderRadius: 12,
+              backgroundColor: c.primarySoft,
+              alignItems: 'center',
+              justifyContent: 'center',
             }}
           >
             {verify ? (
-              <ShieldCheck color={c.accent} size={28} />
+              <ShieldCheck color={c.primary} size={22} />
             ) : register ? (
-              <UserRound color={c.accent} size={28} />
+              <UserRound color={c.primary} size={22} />
             ) : (
-              <KeyRound color={c.accent} size={28} />
+              <KeyRound color={c.primary} size={22} />
             )}
           </View>
-          <T size={26} bold>
-            {verify
-              ? 'Check your phone'
-              : register
-                ? f.Role + ' registration'
-                : 'Recover your account'}
-          </T>
-          {verify ? (
-            <T bold>{f.Phone}</T>
-          ) : register ? (
-            <Sub>
-              Step {step + 1} of {steps.length}
+          <View style={{ gap: 4 }}>
+            <T size={22} bold>
+              {verify
+                ? 'Verify phone number'
+                : register
+                  ? `${f.Role || 'Seller'} registration`
+                  : 'Reset password'}
+            </T>
+            <Sub size={14}>
+              {verify
+                ? `Enter the 6-digit code sent to ${f.Phone || 'your phone'}.`
+                : register
+                  ? 'Create your S2C account to get started in Lahore.'
+                  : 'Enter your phone number to receive a verification code.'}
             </Sub>
-          ) : null}
+          </View>
         </View>
       )}
-      {register && (
-        <>
-          <View style={{ flexDirection: 'row', gap: 4 }}>
-            {steps.map((_, i) => (
-              <View
-                key={i}
-                style={{
-                  flex: 1,
-                  height: 4,
-                  borderRadius: 4,
-                  backgroundColor: i <= step ? c.accent : c.border,
-                }}
+
+      <Panel variant="white">
+        {login && (
+          <>
+            <Input
+              label="Phone"
+              value={f.Phone || ''}
+              errorText={fieldErrors.Phone}
+              on={(v) => updateField('Phone', v)}
+            />
+            <Input
+              label="Password"
+              value={f.Password || ''}
+              errorText={fieldErrors.Password}
+              on={(v) => updateField('Password', v)}
+            />
+          </>
+        )}
+
+        {register && (
+          <>
+            <Input
+              label="Name"
+              value={f.Name || ''}
+              errorText={fieldErrors.Name}
+              on={(v) => updateField('Name', v)}
+            />
+            <Input
+              label="Phone"
+              value={f.Phone || ''}
+              errorText={fieldErrors.Phone}
+              on={(v) => updateField('Phone', v)}
+            />
+            <Input
+              label="Password"
+              value={f.Password || ''}
+              errorText={fieldErrors.Password}
+              on={(v) => updateField('Password', v)}
+            />
+            {rider ? (
+              <View style={{ gap: 6 }}>
+                <T size={14} semibold>
+                  Vehicle type
+                </T>
+                <Select
+                  label="Vehicle"
+                  value={f.Vehicle || ''}
+                  values={VEHICLE_TYPES}
+                  on={(v) => updateField('Vehicle', v)}
+                />
+                {fieldErrors.Vehicle ? (
+                  <T size={12} color={c.danger}>
+                    {fieldErrors.Vehicle}
+                  </T>
+                ) : null}
+              </View>
+            ) : (
+              <>
+                <Input
+                  label="Business"
+                  placeholder="Zainab Store"
+                  value={f.Business || ''}
+                  errorText={fieldErrors.Business}
+                  on={(v) => updateField('Business', v)}
+                />
+                <Input
+                  label="Pickup address"
+                  placeholder="123 Gulberg III, Lahore"
+                  value={f['Pickup address'] || ''}
+                  on={(v) => updateField('Pickup address', v)}
+                />
+              </>
+            )}
+            <View style={{ gap: 4 }}>
+              <Check
+                title="I agree to S2C Terms and Privacy Policy"
+                checked={f.Terms === 'Yes'}
+                on={(v) => updateField('Terms', v ? 'Yes' : 'No')}
               />
-            ))}
-          </View>
-          <T bold>
-            {
-              [
-                'Your details',
-                rider ? 'Identity and motorcycle' : 'Your business',
-                'Safety and payouts',
-              ][step]
-            }
-          </T>
-        </>
-      )}
-      {verify && (
-        <Sub>
-          Enter the code sent to your phone.
-          {f.flow === 'Reset' ? ' Choose a new password below.' : ''}
-        </Sub>
-      )}
-      {page === 'Reset password' && (
-        <Sub>
-          Enter the phone number linked to your account to receive a
-          verification code.
-        </Sub>
-      )}
-      {mock && login && (
-        <B
-          kind="secondary"
-          title="Fill demo account"
-          on={() =>
-            patch({
-              f: {
-                Role: f.Role,
-                Phone: rider ? demo.Rider : demo.Seller,
-                Password: demo.password,
-              },
-            })
-          }
-        />
-      )}
-      {verify && mock && <Sub>Demo code {demo.otp}</Sub>}
-      {register && mock && (
-        <Sub>
-          Use fictional information only. Never enter real ID or bank details.
-        </Sub>
-      )}
-      <View style={{ gap: 16 }}>
-        <Form labels={labels} f={f} set={field} />
-      </View>
-      {register &&
-        rider &&
-        step === 1 &&
-        ['Front', 'Back', 'Photo'].map((k) => (
-          <B
-            key={k}
-            icon={
-              f[k] ? (
-                <CheckCircle2 size={20} color={c.accent} />
+              {fieldErrors.Terms ? (
+                <T size={12} color={c.danger}>
+                  {fieldErrors.Terms}
+                </T>
+              ) : null}
+            </View>
+          </>
+        )}
+
+        {verify && (
+          <>
+            <OtpBoxes
+              length={6}
+              value={f.OTP || ''}
+              invalid={otpInvalid}
+              errorText={fieldErrors.OTP || error}
+              onChange={(code) => {
+                updateField('OTP', code);
+                if (error) patch({ error: '' });
+              }}
+            />
+            {f.flow === 'Reset' && (
+              <Input
+                label="Password"
+                value={f.Password || ''}
+                errorText={fieldErrors.Password}
+                on={(v) => updateField('Password', v)}
+              />
+            )}
+            <View style={{ alignItems: 'center' }}>
+              {resendSeconds > 0 ? (
+                <Sub size={13}>Resend code in {resendSeconds}s</Sub>
               ) : (
-                <Paperclip size={20} color={c.accent} />
-              )
-            }
-            kind={f[k] ? 'secondary' : 'outline'}
-            title={
-              (f[k] ? 'Attached · ' : 'Attach sample · ') +
-              (k === 'Photo' ? 'Profile photo' : 'CNIC ' + k)
-            }
-            on={() =>
-              run(async () => {
-                if (!mock)
-                  throw Error(
-                    'Document upload requires the verified upload service.',
-                  );
-                await api.call('rider/evidence', { sample: k });
-                field(k, 'sample');
-              })
-            }
+                <B
+                  kind="link"
+                  title="Resend code"
+                  on={() => {
+                    setResendSeconds(30);
+                    void run(
+                      () =>
+                        api.call('auth/otp', {
+                          Phone: f.Phone,
+                          Role: f.Role || 'Seller',
+                        }),
+                      'New verification code sent.',
+                    );
+                  }}
+                />
+              )}
+            </View>
+          </>
+        )}
+
+        {page === 'Reset password' && (
+          <Input
+            label="Phone"
+            value={f.Phone || ''}
+            errorText={fieldErrors.Phone}
+            on={(v) => updateField('Phone', v)}
           />
-        ))}
-      {register && step === steps.length - 1 && (
-        <>
-          <B
-            kind="link"
-            title="Terms and conditions"
-            on={() => go('Terms and conditions')}
-          />
-          <Check
-            title="I agree to the terms"
-            checked={f.Terms === 'Yes'}
-            on={(v) => field('Terms', v ? 'Yes' : 'No')}
-          />
-        </>
-      )}
-      <B
-        busy={busy}
-        title={
-          login
-            ? 'Sign in'
-            : verify
-              ? 'Verify code'
-              : register && step < steps.length - 1
-                ? 'Continue'
-                : 'Send verification code'
-        }
-        on={submit}
-      />
-      {verify && (
+        )}
+
         <B
-          kind="link"
-          title="Resend code"
-          on={() =>
-            run(
-              () => api.call('auth/otp', { Phone: f.Phone, Role: f.Role }),
-              'New code requested',
-            )
+          busy={busy}
+          title={
+            login
+              ? 'Sign in'
+              : verify
+                ? 'Verify code'
+                : 'Send verification code'
           }
+          on={submit}
         />
-      )}
+      </Panel>
+
       {login && (
-        <>
-          <B
-            kind="outline"
-            title="Create account"
-            on={() => {
-              patch({ f: { Role: f.Role }, step: 0 });
-              go('Register');
+        <View style={{ gap: 8, alignItems: 'center' }}>
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 4,
             }}
-          />
+          >
+            <Sub size={14}>New to S2C?</Sub>
+            <B
+              kind="link"
+              title="Create account"
+              on={() => {
+                patch({ f: { Role: f.Role || 'Seller' }, step: 0 });
+                go('Register');
+              }}
+            />
+          </View>
           <B
             kind="link"
             title="Forgot password"
             on={() => {
-              patch({ f: { Role: f.Role, Phone: f.Phone } });
+              patch({ f: { Role: f.Role || 'Seller', Phone: f.Phone } });
               go('Reset password');
             }}
           />
-        </>
+        </View>
       )}
-    </>
+    </View>
   );
 }

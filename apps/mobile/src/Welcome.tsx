@@ -1,99 +1,71 @@
+import { useState } from 'react';
+import { View, Pressable } from 'react-native';
 import { Image } from 'expo-image';
-import { View, Pressable, useWindowDimensions } from 'react-native';
 import {
   ArrowRight,
   MapPin,
   Bike,
   Store,
-  ChevronRight,
+  CheckCircle2,
 } from 'lucide-react-native';
-import artwork from '../assets/illustrations/handoff.jpg';
-import { useTheme, T, Sub, styles, B } from './ui';
+import handoffArtwork from '../assets/illustrations/handoff.jpg';
+import { useTheme, T, Sub, Panel, B } from './ui';
 import { go, patch } from './store';
 
 export function Welcome() {
-  const c = useTheme(),
-    { width, height, fontScale } = useWindowDimensions();
-  const wide = width >= 820 && width / fontScale >= 760;
-  const gap = width < 360 ? 16 : 20;
+  const c = useTheme();
   return (
-    <View
-      style={{
-        flexGrow: 1,
-        justifyContent: 'center',
-        flexDirection: wide ? 'row-reverse' : 'column',
-        alignItems: wide ? 'center' : 'stretch',
-        marginHorizontal: wide ? 0 : -gap,
-        marginBottom: wide ? 0 : -gap,
-        gap: wide ? 40 : 0,
-      }}
-    >
-      <Image
-        source={artwork}
-        contentFit="cover"
-        accessibilityLabel="A Lahore seller hands a parcel to a rider"
-        style={
-          wide
-            ? { flex: 1.1, aspectRatio: 1.32, borderRadius: 32 }
-            : {
-                width: '100%',
-                height: Math.min(
-                  width * 0.71,
-                  Math.max(204, height * 0.365),
-                  404,
-                ),
-                backgroundColor: c.tint,
-              }
-        }
-      />
-      <View
-        style={{
-          flexGrow: 1,
-          ...(wide
-            ? { flex: 1 }
-            : {
-                marginTop: -26,
-                borderTopLeftRadius: 30,
-                borderTopRightRadius: 30,
-                padding: 24,
-                backgroundColor: c.surface,
-              }),
-          gap: 16,
-          justifyContent: 'center',
-        }}
-      >
-        <View style={[styles.row, { gap: 6 }]}>
-          <MapPin size={18} color={c.accent} />
-          <T size={15} bold color={c.accent}>
-            Lahore, Pakistan
-          </T>
+    <View style={{ flexGrow: 1, justifyContent: 'space-between', gap: 24 }}>
+      <View style={{ gap: 16 }}>
+        <View
+          style={{
+            borderRadius: 16,
+            overflow: 'hidden',
+            borderWidth: 1,
+            borderColor: c.border,
+            backgroundColor: c.surface,
+          }}
+        >
+          <Image
+            source={handoffArtwork}
+            contentFit="cover"
+            accessibilityLabel="A Lahore seller hands a parcel to an S2C rider"
+            style={{ width: '100%', height: 220 }}
+          />
         </View>
-        <View accessibilityRole="header" style={{ gap: 0 }}>
-          <T size={wide ? 48 : width < 360 ? 30 : 37} bold>
-            Send a parcel.
+
+        <Panel variant="tint">
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <MapPin size={15} color={c.primary} />
+            <T size={12} semibold color={c.primary}>
+              Lahore, Pakistan
+            </T>
+          </View>
+          <T size={22} bold color={c.text}>
+            Same-city parcel delivery with verified proof
           </T>
-          <T size={wide ? 48 : width < 360 ? 30 : 37} bold color={c.accent}>
-            Or deliver one.
-          </T>
-        </View>
-        <T color={c.muted} size={17}>
-          Book instant or same-day delivery, or join S2C as a rider.
-        </T>
-        <View style={{ gap: 4 }}>
+          <Sub size={14}>
+            Zone-based batches, transparent COD payouts in 2–3 days, and
+            real-time delivery tracking.
+          </Sub>
+        </Panel>
+
+        <View style={{ gap: 12 }}>
           <B
             title="Get started"
-            icon={<ArrowRight size={22} color={c.onAccent} />}
+            icon={<ArrowRight size={18} color={c.onPrimary} />}
+            iconPosition="right"
             on={() => go('Choose your role')}
           />
           <View
             style={{
               flexDirection: 'row',
-              flexWrap: 'wrap',
               justifyContent: 'center',
               alignItems: 'center',
+              gap: 4,
             }}
           >
-            <Sub>Already registered?</Sub>
+            <Sub size={14}>Already have an account?</Sub>
             <B
               title="Sign in"
               kind="link"
@@ -104,81 +76,114 @@ export function Welcome() {
             />
           </View>
         </View>
-        <View
-          style={{
-            flexDirection: 'row',
-            justifyContent: 'center',
-            flexWrap: 'wrap',
-            borderTopWidth: 1,
-            borderColor: c.border,
-          }}
-        >
-          <B
-            title="Privacy policy"
-            kind="link"
-            on={() => go('Privacy policy')}
-          />
-          <B title="Terms" kind="link" on={() => go('Terms and conditions')} />
-        </View>
+      </View>
+
+      <View
+        style={{
+          flexDirection: 'row',
+          justifyContent: 'center',
+          gap: 16,
+          borderTopWidth: 1,
+          borderColor: c.border,
+          paddingTop: 12,
+        }}
+      >
+        <B
+          title="Privacy policy"
+          kind="link"
+          on={() => go('Privacy policy')}
+        />
+        <B title="Terms" kind="link" on={() => go('Terms and conditions')} />
       </View>
     </View>
   );
 }
+
 export function Roles() {
   const c = useTheme();
+  const [selected, select] = useState<'Seller' | 'Rider' | null>(null);
+
   return (
-    <>
-      <View style={{ gap: 8, paddingVertical: 12 }}>
-        <T size={30} bold>
+    <View style={{ gap: 20 }}>
+      <View style={{ gap: 4 }}>
+        <T size={22} bold>
           How will you use S2C?
         </T>
-        <Sub>Choose a role to sign in or create an account.</Sub>
+        <Sub size={14}>Choose your role to sign in or create an account.</Sub>
       </View>
-      {(['Seller', 'Rider'] as const).map((role) => {
-        const seller = role === 'Seller',
-          Icon = seller ? Store : Bike;
-        return (
-          <Pressable
-            key={role}
-            accessibilityRole="button"
-            accessibilityLabel={'I am a ' + role}
-            onPress={() => {
-              patch({ f: { Role: role }, step: 0 });
-              go('Sign in');
-            }}
-            style={({ pressed }) => ({
-              borderRadius: 26,
-              backgroundColor: seller ? c.navy : c.surface,
-              padding: 20,
-              gap: 12,
-              opacity: pressed ? 0.75 : 1,
-            })}
-          >
-            <View style={[styles.row, { justifyContent: 'space-between' }]}>
+
+      <View style={{ gap: 12 }}>
+        {(['Seller', 'Rider'] as const).map((role) => {
+          const isSeller = role === 'Seller';
+          const isSelected = selected === role;
+          const Icon = isSeller ? Store : Bike;
+          return (
+            <Pressable
+              key={role}
+              accessibilityRole="radio"
+              accessibilityLabel={`I am a ${role}`}
+              accessibilityState={{ checked: isSelected }}
+              onPress={() => select(role)}
+              style={({ pressed }) => ({
+                borderRadius: 16,
+                backgroundColor: isSelected ? c.surface : c.card,
+                borderWidth: isSelected ? 2 : 1,
+                borderColor: isSelected ? c.primary : c.border,
+                padding: 16,
+                gap: 12,
+                opacity: pressed ? 0.85 : 1,
+              })}
+            >
               <View
                 style={{
-                  backgroundColor: seller ? c.mint : c.tint,
-                  borderRadius: 20,
-                  padding: 14,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
                 }}
               >
-                <Icon color={seller ? c.navy : c.accent} size={28} />
+                <View
+                  style={{
+                    width: 44,
+                    height: 44,
+                    borderRadius: 12,
+                    backgroundColor: isSelected ? c.primary : c.primarySoft,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  <Icon
+                    color={isSelected ? c.onPrimary : c.primary}
+                    size={22}
+                  />
+                </View>
+                {isSelected && <CheckCircle2 size={22} color={c.primary} />}
               </View>
-              <ChevronRight color={seller ? c.white : c.text} size={24} />
-            </View>
-            <View style={{ gap: 4 }}>
-              <T size={23} bold color={seller ? c.white : c.text}>
-                I am a {role}
-              </T>
-              <T size={16} color={seller ? c.white : c.muted}>
-                {seller
-                  ? 'Send parcels, track deliveries and manage COD.'
-                  : 'Take requests, deliver parcels and track pay.'}
-              </T>
-            </View>
-          </Pressable>
-        );
-      })}
-    </>
+              <View style={{ gap: 4 }}>
+                <T size={16} semibold color={c.text}>
+                  I am a {role}
+                </T>
+                <Sub size={13}>
+                  {isSeller
+                    ? 'Create orders, print labels, track batches and receive COD payouts.'
+                    : 'Deliver zone batches, track daily earnings and manage COD deposits.'}
+                </Sub>
+              </View>
+            </Pressable>
+          );
+        })}
+      </View>
+
+      <B
+        title="Continue"
+        disabled={!selected}
+        icon={<ArrowRight size={18} color={c.onPrimary} />}
+        iconPosition="right"
+        on={() => {
+          if (!selected) return;
+          patch({ f: { Role: selected }, step: 0 });
+          go('Sign in');
+        }}
+      />
+    </View>
   );
 }

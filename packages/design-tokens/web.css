@@ -1,122 +1,229 @@
 @import 'tailwindcss';
+
 :root {
+  --bg: #ffffff;
+  --card: #ffffff;
+  --surface: #f5f3ff;
+  --inputFill: #f4f4f5;
+  --primary: #7c3aed;
+  --primaryPressed: #6d28d9;
+  --primarySoft: #ede9fe;
+  --onPrimary: #ffffff;
+  --text: #111111;
+  --textSecondary: #6b7280;
+  --border: #e5e7eb;
+  --success: #16a34a;
+  --successSoft: #dcfce7;
+  --warning: #b45309;
+  --warningSoft: #fef3c7;
+  --danger: #dc2626;
+  --dangerSoft: #fee2e2;
+  --blackCard: #111111;
+  --white: #ffffff;
+  --accent: #7c3aed;
+  --pressed: #6d28d9;
+  --tint: #ede9fe;
+  --onAccent: #ffffff;
+  --secondary: #f4f4f5;
+  --muted: #6b7280;
+  --focus: #7c3aed;
+  --error: #dc2626;
+  --info: #7c3aed;
+  --infoSoft: #ede9fe;
+
   font:
-    16px/1.5 Inter,
-    -apple-system,
+    14px/1.35 -apple-system,
     BlinkMacSystemFont,
     'Segoe UI',
+    Roboto,
+    Helvetica,
+    Arial,
     sans-serif;
   font-variant-numeric: tabular-nums;
   background: var(--bg);
   color: var(--text);
 }
+
 * {
   box-sizing: border-box;
   min-width: 0;
 }
+
 body {
   margin: 0;
+  background: var(--bg);
+  color: var(--text);
   overflow-wrap: anywhere;
 }
+
 button,
 a,
 input,
 select,
 textarea {
   font: inherit;
-  accent-color: var(--accent);
+  accent-color: var(--primary);
 }
+
 button,
 a {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 9px;
+  gap: 8px;
   cursor: pointer;
   font-weight: 600;
-  color: var(--accent);
-  min-height: 44px;
+  color: var(--primary);
+  min-height: 40px;
   padding: 8px 14px;
-  border-radius: 10px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  background: transparent;
   text-decoration: none;
-  font-size: 0.9rem;
+  font-size: 14px;
+  line-height: 1.35;
 }
+
 button:hover,
 a:hover {
-  background: var(--tint);
+  background: var(--primarySoft);
 }
+
 button:active {
-  opacity: 0.76;
+  opacity: 0.85;
 }
+
 button:disabled {
-  opacity: 0.55;
+  opacity: 0.5;
   cursor: default;
 }
+
 .primary {
-  background: var(--accent);
-  color: var(--onAccent);
+  background: var(--primary);
+  color: var(--onPrimary);
+  border-color: var(--primary);
 }
+
 .primary:hover {
-  background: var(--pressed);
+  background: var(--primaryPressed);
+  border-color: var(--primaryPressed);
 }
+
+.btn-outline {
+  background: var(--card);
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+
+.btn-outline:hover {
+  background: var(--surface);
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+.danger-btn {
+  background: var(--card);
+  color: var(--danger);
+  border: 1px solid var(--danger);
+}
+
+.danger-btn:hover {
+  background: var(--dangerSoft);
+}
+
 .icon {
-  padding: 10px;
-  min-width: 44px;
-  color: inherit;
+  padding: 8px;
+  min-width: 40px;
+  min-height: 40px;
+  color: var(--text);
+  border-radius: 12px;
 }
+
 svg {
   flex-shrink: 0;
 }
+
 button svg,
 a svg {
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
 }
+
 :focus-visible {
-  outline: 3px solid var(--focus);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
+
 input,
 select,
 textarea {
   display: block;
-  border: 1px solid var(--muted);
+  border: 1px solid var(--border);
   padding: 10px 12px;
-  border-radius: 9px;
-  background: var(--surface);
+  border-radius: 12px;
+  background: var(--inputFill);
   color: var(--text);
   width: 100%;
   min-height: 44px;
+  font-size: 14px;
+  line-height: 1.35;
 }
+
+input:focus,
+select:focus,
+textarea:focus {
+  border-color: var(--primary);
+  background: var(--card);
+  outline: none;
+}
+
 label {
   display: grid;
   gap: 6px;
-  font-size: 0.9rem;
-  font-weight: 600;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text);
 }
+
 h1,
 h2,
 h3,
-strong,
-.brand {
-  font-weight: 700;
-  line-height: 1.2;
-  letter-spacing: -0.025em;
+strong {
+  margin: 0;
+  line-height: 1.35;
+  color: var(--text);
 }
+
 h1 {
-  font-size: clamp(1.6rem, 3vw, 2rem);
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
 }
+
 h2 {
-  font-size: 1.18rem;
+  font-size: 16px;
+  font-weight: 600;
 }
-p,
+
+h3 {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+p {
+  margin: 0;
+  font-size: 14px;
+  color: var(--textSecondary);
+  line-height: 1.35;
+}
+
 small,
 .muted {
-  color: var(--muted);
+  font-size: 12px;
+  color: var(--textSecondary);
+  line-height: 1.35;
 }
-small {
-  font-size: 0.82rem;
-}
+
 .brand,
 .row {
   display: flex;
@@ -124,107 +231,182 @@ small {
   gap: 12px;
   flex-wrap: wrap;
 }
+
 .row {
   justify-content: space-between;
 }
+
 .brand {
-  font-size: 1.65rem;
-  letter-spacing: -0.06em;
+  gap: 10px;
 }
-.brand img {
+
+.brand-mark {
+  width: 38px;
+  height: 38px;
   border-radius: 10px;
+  background: var(--primary);
+  color: var(--onPrimary);
+  display: grid;
+  place-items: center;
+  font-weight: 800;
+  font-size: 13px;
+  letter-spacing: -0.03em;
+  flex-shrink: 0;
 }
+
+.brand-copy {
+  display: grid;
+  gap: 1px;
+}
+
+.brand-copy strong {
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.brand-copy small {
+  font-size: 11px;
+  color: var(--textSecondary);
+}
+
 .panel,
 dialog {
-  padding: clamp(16px, 2vw, 24px);
+  padding: 16px;
   border-radius: 16px;
-  background: var(--surface);
+  background: var(--card);
   border: 1px solid var(--border);
-  color: inherit;
+  color: var(--text);
 }
+
+.panel-tint {
+  background: var(--surface);
+}
+
 .stack {
   display: grid;
-  gap: 18px;
+  gap: 12px;
   align-content: start;
 }
+
+.section-stack {
+  display: grid;
+  gap: 24px;
+  align-content: start;
+}
+
 .badge {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
-  font-size: 0.8rem;
+  font-size: 12px;
   font-weight: 600;
-  background: color-mix(in srgb, currentColor 9%, transparent);
-  padding: 5px 10px;
-  border-radius: 8px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  white-space: nowrap;
+  line-height: 1.25;
 }
-.badge:before {
-  content: '';
-  background: currentColor;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  flex-shrink: 0;
+
+.badge-success {
+  background: var(--successSoft);
+  color: var(--success);
 }
+
+.badge-warning {
+  background: var(--warningSoft);
+  color: var(--warning);
+}
+
+.badge-danger {
+  background: var(--dangerSoft);
+  color: var(--danger);
+}
+
+.badge-info {
+  background: var(--primarySoft);
+  color: var(--primary);
+}
+
 .map {
   position: relative;
   overflow: hidden;
   border-radius: 12px;
-  background: var(--secondary);
+  background: var(--inputFill);
+  border: 1px solid var(--border);
 }
-.map button,
-.map small {
-  position: absolute;
-  bottom: 8px;
-  background: var(--surface);
-  padding: 5px 9px;
-  border-radius: 8px;
+
+.map-legend {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-size: 12px;
+  color: var(--textSecondary);
+  padding: 8px 12px;
+  background: var(--card);
+  border-top: 1px solid var(--border);
 }
-.map button {
-  right: 8px;
-}
-.map small {
-  left: 8px;
-}
+
 [role='alert'] {
-  color: var(--error);
-  font-weight: 600;
+  color: var(--danger);
+  font-weight: 500;
+  font-size: 13px;
 }
+
 dialog {
   margin: auto;
-  width: min(94%, 510px);
+  width: min(94%, 520px);
   max-height: 90dvh;
+  overflow: auto;
 }
+
 dialog::backdrop {
-  background: color-mix(in srgb, var(--navy) 56%, transparent);
+  background: rgba(17, 17, 17, 0.4);
 }
+
+.skeleton-block {
+  height: 14px;
+  border-radius: 8px;
+  background: var(--inputFill);
+}
+
+.empty-state,
+.error-state {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: 10px;
+  padding: 32px 16px;
+}
+
+.icon-chip {
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  background: var(--primarySoft);
+  color: var(--primary);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.progress-track {
+  height: 8px;
+  width: 100%;
+  border-radius: 999px;
+  background: var(--primarySoft);
+  overflow: hidden;
+}
+
+.progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--primary);
+}
+
 @media (prefers-reduced-motion: no-preference) {
   button,
   a {
-    transition: background-color 0.16s;
-  }
-}
-@media (max-width: 500px) {
-  .map {
-    padding-bottom: 52px;
-  }
-  .map small {
-    font-size: 0.75rem;
-  }
-}
-@media (max-width: 500px) {
-  .map {
-    padding-bottom: 0;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-  }
-  .map button,
-  .map small {
-    position: static;
-    margin: 4px;
-  }
-  .map svg {
-    flex-basis: 100%;
+    transition: background-color 0.15s, border-color 0.15s;
   }
 }

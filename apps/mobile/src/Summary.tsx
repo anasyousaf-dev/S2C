@@ -1,19 +1,9 @@
 import { Job } from '@s2c/shared';
-import { Panel, T, Sub, Row, useTheme } from './ui';
-import { mock } from './store';
+import { T, Row, useTheme } from './ui';
 import { City } from './City';
+
 export default function Summary({ j }: { j: Job }) {
   const c = useTheme();
-  if (!mock)
-    return (
-      <Panel>
-        <T bold>Route summary</T>
-        <Sub>Map unavailable. Use the addresses below.</Sub>
-        <T>
-          {j.fields['Pickup address']} → {j.fields['Delivery address']}
-        </T>
-      </Panel>
-    );
   const progress = !j.rider
     ? -1
     : j.status === 'Arrived at destination'
@@ -23,18 +13,13 @@ export default function Summary({ j }: { j: Job }) {
         : 0;
   return (
     <>
-      <City scene="route" progress={progress} />
+      <City scene="route" progress={progress} compact />
       <Row>
-        <T bold size={14} color={c.accent}>
-          ○ Pickup
+        <T semibold size={12} color={c.primary}>
+          Pickup: {j.fields['Pickup address']}
         </T>
-        {!!j.rider && (
-          <T size={14} bold>
-            Rider
-          </T>
-        )}
-        <T bold size={14}>
-          Destination
+        <T size={12} color={c.textSecondary}>
+          Drop: {j.fields['Delivery address']}
         </T>
       </Row>
     </>

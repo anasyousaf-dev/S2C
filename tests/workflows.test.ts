@@ -190,11 +190,11 @@ test('foreground contrast in both palettes', () => {
   for (const c of [light, dark])
     for (const [fg, bg] of [
       [c.text, c.bg],
-      [c.muted, c.bg],
-      [c.accent, c.surface],
-      [c.onAccent, c.accent],
-      [c.mint, c.navy],
-      [c.error, c.surface],
+      [c.textSecondary, c.bg],
+      [c.accent, c.bg],
+      [c.onPrimary, c.primary],
+      [c.white, c.blackCard],
+      [c.danger, c.bg],
     ]) {
       const a = luminance(fg),
         b = luminance(bg);
