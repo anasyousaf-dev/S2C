@@ -6,19 +6,24 @@ export default defineConfig({
   workers: 1,
   webServer: [
     {
+      command: 'tsx tests/support/browser-api.ts',
+      url: 'http://127.0.0.1:4000/health',
+      reuseExistingServer: false,
+    },
+    {
       command: 'npm run admin',
       url: 'http://localhost:5173',
-      reuseExistingServer: !process.env.CI,
+      reuseExistingServer: false,
     },
     {
       command: 'npm run tracking',
       url: 'http://localhost:5174',
-      reuseExistingServer: !process.env.CI,
+      reuseExistingServer: false,
     },
     {
       command: 'npm run mobile:web',
       url: 'http://localhost:8081',
-      reuseExistingServer: !process.env.CI,
+      reuseExistingServer: false,
       timeout: 120000,
     },
   ],

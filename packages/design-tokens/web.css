@@ -1,45 +1,45 @@
 @import 'tailwindcss';
 
 :root {
-  --primary: #f97316;
-  --primaryPressed: #ea580c;
-  --primarySoft: #ffedd5;
-  --primaryTintBg: #fff7ed;
+  --primary: #006b59;
+  --primaryPressed: #005246;
+  --primarySoft: #ddf6ec;
+  --primaryTintBg: #e9f5f1;
   --onPrimary: #ffffff;
-  --bg: #ffffff;
-  --warmSection: #fffbf5;
-  --surface: #fff7ed;
+  --bg: #f0f3f6;
+  --warmSection: #f4f7f6;
+  --surface: #e9f5f1;
   --card: #ffffff;
-  --inputFill: #f9fafb;
-  --authInputFill: #fff7ed;
-  --text: #111111;
-  --textSecondary: #6b7280;
-  --border: #f1e4d8;
-  --inputBorder: #e5e7eb;
-  --blackCard: #111111;
-  --blackCardMuted: #a1a1aa;
+  --inputFill: #f7faf9;
+  --authInputFill: #f0f6f4;
+  --text: #102a43;
+  --textSecondary: #506369;
+  --border: #d9e3e0;
+  --inputBorder: #76898a;
+  --blackCard: #0b2133;
+  --blackCardMuted: #b3c8ca;
   --white: #ffffff;
-  --success: #16a34a;
+  --success: #166b48;
   --successSoft: #dcfce7;
   --warning: #b45309;
   --warningSoft: #fef3c7;
-  --danger: #dc2626;
+  --danger: #b42332;
   --dangerSoft: #fee2e2;
   --mapBg: #f3efe9;
   --mapRoad: #ffffff;
   --mapBlock: #e9e2d8;
   --mapPark: #dce8d4;
   --mapRiver: #d6e6f2;
-  --accent: #f97316;
-  --pressed: #ea580c;
-  --tint: #ffedd5;
+  --accent: #006b59;
+  --pressed: #005246;
+  --tint: #ddf6ec;
   --onAccent: #ffffff;
-  --secondary: #f9fafb;
-  --muted: #6b7280;
-  --focus: #f97316;
-  --error: #dc2626;
-  --info: #ea580c;
-  --infoSoft: #ffedd5;
+  --secondary: #e5ecee;
+  --muted: #506369;
+  --focus: #007a67;
+  --error: #b42332;
+  --info: #165879;
+  --infoSoft: #e4f0f6;
 
   font:
     14px/1.35 -apple-system,
@@ -436,6 +436,8 @@ dialog::backdrop {
 @media (prefers-reduced-motion: no-preference) {
   button,
   a {
-    transition: background-color 0.15s, border-color 0.15s;
+    transition:
+      background-color 0.15s,
+      border-color 0.15s;
   }
 }

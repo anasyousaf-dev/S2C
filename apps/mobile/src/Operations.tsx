@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Pressable, ScrollView, Linking, View } from 'react-native';
+import { Pressable, Linking, View } from 'react-native';
 import {
   ChevronRight,
   Route as RouteIcon,
@@ -218,8 +218,14 @@ export function BatchOfferScreen() {
 }
 
 export function Home() {
-  const { user, riderCurrent, batchStops, loadingData, socketConnected, apiTestMode } =
-    useApp();
+  const {
+    user,
+    riderCurrent,
+    batchStops,
+    loadingData,
+    socketConnected,
+    apiTestMode,
+  } = useApp();
   const c = useTheme();
   if (!user) return <LoadingState rows={4} />;
   if (user.role === 'SELLER') return <SellerSummary />;
@@ -241,8 +247,7 @@ export function Home() {
   const isOnline = Boolean(profile?.online);
   const approved = Boolean(profile?.approved);
   const docsVerified =
-    profile?.cnicStatus === 'VERIFIED' &&
-    profile?.licenceStatus === 'VERIFIED';
+    profile?.cnicStatus === 'VERIFIED' && profile?.licenceStatus === 'VERIFIED';
   const anyDocRejected =
     profile?.cnicStatus === 'REJECTED' ||
     profile?.licenceStatus === 'REJECTED' ||
@@ -272,9 +277,7 @@ export function Home() {
           <T size={18} semibold color={c.text}>
             Assalam-o-Alaikum, {user.name.split(' ')[0]}
           </T>
-          <Sub size={12}>
-            Lahore • {profile?.zone?.name || 'No zone'} rider
-          </Sub>
+          <Sub size={12}>Lahore • {profile?.zone?.name || 'No zone'} rider</Sub>
         </View>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
           <View
@@ -313,7 +316,9 @@ export function Home() {
 
       {anyDocRejected ? (
         <Panel variant="white">
-          <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10 }}>
+          <View
+            style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10 }}
+          >
             <AlertCircle size={20} color={c.danger} />
             <View style={{ flex: 1, gap: 4 }}>
               <T size={14} semibold color={c.danger}>
@@ -333,7 +338,9 @@ export function Home() {
         </Panel>
       ) : !approved || (!docsVerified && !apiTestMode) ? (
         <Panel variant="warm">
-          <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10 }}>
+          <View
+            style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10 }}
+          >
             <AlertCircle size={18} color={c.warning} />
             <View style={{ flex: 1, gap: 4 }}>
               <T size={14} semibold color={c.text}>
@@ -360,7 +367,7 @@ export function Home() {
         alt="Rider cruising along Lahore road with orange delivery route pins"
       />
 
-      {/* Online for batches card with orange toggle */}
+      {/* Batch availability */}
       <Panel variant={isOnline ? 'tint' : 'white'}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
           <View
@@ -410,7 +417,7 @@ export function Home() {
         </Sub>
       </Panel>
 
-      {/* Earnings hero: solid orange card with flat dot pattern */}
+      {/* Earnings summary */}
       <Pressable
         accessibilityRole="button"
         onPress={() => go('Earnings', true)}
@@ -473,9 +480,7 @@ export function Home() {
             <StatusPill value={activeBatch.status} />
           </Row>
           <ProgressBar
-            ratio={
-              batchStops.length ? deliveredStops / batchStops.length : 0
-            }
+            ratio={batchStops.length ? deliveredStops / batchStops.length : 0}
             dots={batchStops.length}
             completedDots={deliveredStops}
           />
@@ -502,8 +507,14 @@ export function Home() {
 }
 
 export function Deliveries() {
-  const { query: q, filter: status, user, sellerOrders, loadingData, error } =
-    useApp();
+  const {
+    query: q,
+    filter: status,
+    user,
+    sellerOrders,
+    loadingData,
+    error,
+  } = useApp();
   const c = useTheme();
   if (!user) return <LoadingState rows={4} />;
   if (loadingData && !sellerOrders.length) return <LoadingState rows={4} />;
@@ -528,30 +539,23 @@ export function Deliveries() {
 
   return (
     <View style={{ gap: 16 }}>
-      <Input
-        label="Search orders"
-        value={q}
-        on={(query) => patch({ query })}
-      />
+      <Input label="Search orders" value={q} on={(query) => patch({ query })} />
 
-      {/* Filter pills row (selected = orange) */}
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        style={{ flexGrow: 0 }}
-        contentContainerStyle={{ gap: 8 }}
-      >
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
         {filters.map((item) => {
           const selected = status === item;
           return (
             <Pressable
               key={item}
               accessibilityRole="button"
+              aria-pressed={selected}
               accessibilityState={{ selected }}
               onPress={() => patch({ filter: item })}
               style={({ pressed }) => ({
                 paddingHorizontal: 16,
-                minHeight: 38,
+                minHeight: 48,
+                maxWidth: '100%',
+                paddingVertical: 4,
                 justifyContent: 'center',
                 borderRadius: 999,
                 borderWidth: 1,
@@ -573,7 +577,7 @@ export function Deliveries() {
             </Pressable>
           );
         })}
-      </ScrollView>
+      </View>
 
       <Row nowrap>
         <Sub size={13}>
@@ -648,9 +652,9 @@ export function Deliveries() {
 export function Finance() {
   const { user, riderWallet, sellerWallet, busy } = useApp();
   const c = useTheme();
-  const [paySheet, setPaySheet] = useState<'jazzcash' | 'topup' | 'deduct' | null>(
-    null,
-  );
+  const [paySheet, setPaySheet] = useState<
+    'jazzcash' | 'topup' | 'deduct' | null
+  >(null);
   const [topupRupees, setTopupRupees] = useState('10000');
 
   if (!user) return <LoadingState rows={4} />;
@@ -872,27 +876,30 @@ export function Finance() {
             on={() => {
               const mode = paySheet;
               setPaySheet(null);
-              void run(async () => {
-                if (mode === 'topup') {
-                  const rupees = Math.max(500, Number(topupRupees || 0));
-                  await apiFetch('/payments/deposit-topup', {
-                    method: 'POST',
-                    body: { amountPaisa: Math.round(rupees * 100) },
-                  });
-                } else if (mode === 'deduct') {
-                  await apiFetch('/rider/wallet/deduct-from-deposit', {
-                    method: 'POST',
-                    body: {},
-                  });
-                } else {
-                  await apiFetch('/payments/rider-cod-transfer', {
-                    method: 'POST',
-                    body: {},
-                  });
-                }
-              }, mode === 'topup'
-                ? 'Security deposit topped up.'
-                : 'COD cash settled and limit updated.');
+              void run(
+                async () => {
+                  if (mode === 'topup') {
+                    const rupees = Math.max(500, Number(topupRupees || 0));
+                    await apiFetch('/payments/deposit-topup', {
+                      method: 'POST',
+                      body: { amountPaisa: Math.round(rupees * 100) },
+                    });
+                  } else if (mode === 'deduct') {
+                    await apiFetch('/rider/wallet/deduct-from-deposit', {
+                      method: 'POST',
+                      body: {},
+                    });
+                  } else {
+                    await apiFetch('/payments/rider-cod-transfer', {
+                      method: 'POST',
+                      body: {},
+                    });
+                  }
+                },
+                mode === 'topup'
+                  ? 'Security deposit topped up.'
+                  : 'COD cash settled and limit updated.',
+              );
             }}
           />
         </Sheet>
@@ -1105,15 +1112,22 @@ export function Delivery() {
     { label: 'Created', done: true },
     {
       label: 'Rider assigned',
-      done: ['IN_BATCH', 'OUT_FOR_DELIVERY', 'DELIVERED', 'FAILED_ATTEMPT', 'RETURNED'].includes(
-        order.status,
-      ),
+      done: [
+        'IN_BATCH',
+        'OUT_FOR_DELIVERY',
+        'DELIVERED',
+        'FAILED_ATTEMPT',
+        'RETURNED',
+      ].includes(order.status),
     },
     {
       label: 'Picked up',
-      done: ['OUT_FOR_DELIVERY', 'DELIVERED', 'FAILED_ATTEMPT', 'RETURNED'].includes(
-        order.status,
-      ),
+      done: [
+        'OUT_FOR_DELIVERY',
+        'DELIVERED',
+        'FAILED_ATTEMPT',
+        'RETURNED',
+      ].includes(order.status),
     },
     {
       label:
@@ -1233,7 +1247,9 @@ export function Delivery() {
               typeof navigator !== 'undefined' &&
               navigator.clipboard?.writeText
             ) {
-              void navigator.clipboard.writeText(order.trackingUrl).catch(() => {});
+              void navigator.clipboard
+                .writeText(order.trackingUrl)
+                .catch(() => {});
             }
             patch({ message: `Tracking link copied: ${order.trackingUrl}` });
             setTimeout(() => setCopied(false), 2500);

@@ -2,7 +2,7 @@
 
 From a clean checkout install dependencies with npm ci. Use npm run check for TypeScript, npm run lint for ESLint, npm test for the Node/tsx suite and npm run build for both Vite production builds. Run npm run doctor and from apps/mobile run npx expo install --check. Run npm run bundle for Android and iOS Metro/Hermes export.
 
-Run npm run test:browser with Google Chrome installed. Playwright starts or reuses localhost ports 5173, 5174 and 8081. Use clean development servers with default demo settings. CI installs Chromium. Tests save ignored screenshots in test-results. The browser suite checks horizontal document width at 320, 360, 375, 390, 430, 768, 1024, 1280, 1440 and 1920 px on the admin dashboard, tracking and seller Home. See DESIGN_AUDIT.md for visual evidence.
+Use the [integrated frontend setup](#integrated-frontend-worktree) for the current browser suite. Earlier demo-only coverage is recorded below.
 
 ## Cases
 
@@ -38,3 +38,23 @@ The mobile preview suite includes two new scenarios in tests/browser.spec.ts cov
 ### Final full app pass · 13 December 2026
 
 On the final code state, `npm run check`, `npm run lint`, `npm run build` and `npm run bundle` passed. `npm run bundle` exported Android and iOS Hermes bundles. All 15 project tests passed with `node --import tsx --test tests/*.test.ts`; `npm test` itself could not start because its `tsx` IPC socket was denied by the environment. Playwright could not start the local web server (`listen EPERM` on port 5173). `npm run doctor` produced no result before being interrupted. ADB likewise could not open its local daemon socket, so no fresh emulator capture was possible. Previous Android workflow screenshots and the earlier 20-check Expo Doctor result remain valid for the earlier code state, not as verification of the last tracking contact-sheet edit.
+
+## Integrated frontend worktree
+
+The live API clients from upstream remain the source of truth for orders, batches, wallet balances and tracking. The three frontends share navy and teal appearance tokens. Mobile applies the compact layout and keyboard improvements to the upstream screens.
+
+Run the integrated Playwright suite with a separate local PostgreSQL database. The API integration suite truncates its own test tables, so use separate database names for browser and API runs.
+
+```sh
+export TEST_DATABASE_URL=postgresql://USER@127.0.0.1:5432/s2c_test_integration_ui
+DATABASE_URL="$TEST_DATABASE_URL" npm run migrate:deploy -w api
+npm run test:browser
+```
+
+The browser harness starts a loopback-only API with test-mode providers and seeds the fixture administrator. It requires its own API and frontend ports so stale development servers cannot satisfy readiness checks. The suite covers authenticated seller and rider screens, compact filter controls, booking that persists through public-tracker reload, admin appearance, and invalid tracking links. Screenshot captures are in Playwright's ignored `test-results` directory.
+
+Native iOS review requires a Mac with full Xcode and an installed iOS Simulator runtime.
+
+Verification on the integration branch passed all five browser scenarios, 15 unit tests, seven API integration tests and both Prisma migrations on PostgreSQL 16. TypeScript, lint, workspace builds, Android and iOS bundle exports and all 20 Expo Doctor checks passed. The browser order scenario checks the server response, COD amount in paisa and the public tracking result after reload.
+
+An Android 14 Expo Go smoke test confirmed seller sign-in against the loopback API and the wrapped order filters at 320 dp. Production payment and messaging providers were outside the local fixture run.

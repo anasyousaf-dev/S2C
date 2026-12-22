@@ -3,7 +3,11 @@ import { light, dark, tone } from './index';
 import { Moon, Sun, AlertCircle, Inbox } from 'lucide-react';
 
 export function Appearance() {
-  const [night, set] = useState(() => localStorage.theme === 'Dark');
+  const [night, set] = useState(() =>
+    localStorage.theme
+      ? localStorage.theme === 'Dark'
+      : window.matchMedia('(prefers-color-scheme: dark)').matches,
+  );
   useEffect(() => {
     const root = document.documentElement;
     root.style.colorScheme = night ? 'dark' : 'light';
@@ -62,7 +66,7 @@ export function LoadingSkeleton({ rows = 3 }: { rows?: number }) {
         <div
           key={i}
           className="skeleton-block"
-          style={{ width: (85 - (i % 3) * 15) + '%' }}
+          style={{ width: 85 - (i % 3) * 15 + '%' }}
         />
       ))}
     </div>

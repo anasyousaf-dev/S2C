@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
+  useWindowDimensions,
   ScrollView,
   Platform,
   KeyboardAvoidingView,
@@ -288,9 +289,14 @@ export default function Root() {
   useEffect(() => {
     if (!signed) return;
     if (
-      ['Home', 'Batch route', 'Deliveries', 'Payments', 'Earnings', 'Profile'].includes(
-        page,
-      )
+      [
+        'Home',
+        'Batch route',
+        'Deliveries',
+        'Payments',
+        'Earnings',
+        'Profile',
+      ].includes(page)
     ) {
       void refresh().catch(() => undefined);
     }
@@ -312,6 +318,8 @@ export default function Root() {
   ];
 
   const activeTabs = seller ? sellerTabs : riderTabs;
+  const { width, fontScale } = useWindowDimensions();
+  const stackedTabs = Math.min(width, 640) / fontScale < (seller ? 300 : 245);
   const showBottomTabs =
     signed &&
     !isCreate &&
@@ -343,7 +351,7 @@ export default function Root() {
           style={{
             flex: 1,
             width: '100%',
-            maxWidth: 480,
+            maxWidth: 640,
             backgroundColor: c.bg,
           }}
         >
@@ -357,7 +365,9 @@ export default function Root() {
               }}
             >
               <T size={13} semibold color={c.danger}>
-                Offline • Check your connection for updates.
+                {!network
+                  ? 'Offline · Check your connection for updates.'
+                  : 'Connection interrupted · Reconnecting for updates.'}
               </T>
             </View>
           )}
@@ -381,8 +391,8 @@ export default function Root() {
                 accessibilityRole="button"
                 onPress={back}
                 style={{
-                  width: 36,
-                  height: 36,
+                  width: 48,
+                  height: 48,
                   alignItems: 'center',
                   justifyContent: 'center',
                   borderRadius: 10,
@@ -396,8 +406,10 @@ export default function Root() {
               {home || welcome ? (
                 <Logo />
               ) : (
-                <T size={22} bold color={c.text}>
-                  {headerTitle}
+                <T size={22} bold heading color={c.text}>
+                  {isCreate && width / fontScale < 360
+                    ? 'Booking'
+                    : headerTitle}
                 </T>
               )}
             </View>
@@ -414,8 +426,8 @@ export default function Root() {
                 }
                 onPress={() => go('Notifications')}
                 style={{
-                  width: 38,
-                  height: 38,
+                  width: 48,
+                  height: 48,
                   borderRadius: 12,
                   backgroundColor: c.primaryTintBg,
                   borderWidth: 1,
@@ -445,8 +457,9 @@ export default function Root() {
           {/* Main scrollable content */}
           <ScrollView
             ref={scroll}
-            showsVerticalScrollIndicator={false}
-            keyboardDismissMode="on-drag"
+            keyboardDismissMode={
+              Platform.OS === 'ios' ? 'interactive' : 'on-drag'
+            }
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={{
               paddingHorizontal: 20,
@@ -458,7 +471,8 @@ export default function Root() {
           >
             {error || message ? (
               <View
-                accessibilityRole="alert"
+                accessibilityRole={error ? 'alert' : undefined}
+                aria-live="polite"
                 accessibilityLiveRegion="polite"
                 style={{
                   padding: 12,
@@ -468,11 +482,7 @@ export default function Root() {
                   borderColor: error ? c.danger : c.success,
                 }}
               >
-                <T
-                  size={13}
-                  semibold
-                  color={error ? c.danger : c.success}
-                >
+                <T size={13} semibold color={error ? c.danger : c.success}>
                   {error || message}
                 </T>
               </View>
@@ -484,10 +494,16 @@ export default function Root() {
           {/* Fixed Bottom Tab Bar with safe-area padding */}
           {showBottomTabs && (
             <View
+              accessibilityRole="tablist"
+              accessibilityLabel={
+                seller ? 'Seller navigation' : 'Rider navigation'
+              }
               style={{
                 flexDirection: 'row',
                 alignItems: 'center',
-                justifyContent: 'space-around',
+                justifyContent: 'center',
+                flexWrap: stackedTabs ? 'wrap' : 'nowrap',
+                rowGap: 4,
                 backgroundColor: c.card,
                 borderTopWidth: 1,
                 borderColor: c.border,
@@ -529,9 +545,13 @@ export default function Root() {
                         startBooking();
                       }}
                       style={({ pressed }) => ({
-                        width: 52,
-                        height: 52,
-                        borderRadius: 999,
+                        flex: stackedTabs ? 0 : 1,
+                        flexBasis: stackedTabs ? '33.33%' : undefined,
+                        minWidth: 56,
+                        minHeight: 48,
+                        padding: 4,
+                        gap: 3,
+                        borderRadius: 14,
                         backgroundColor: sellerBlocked
                           ? c.border
                           : pressed
@@ -539,14 +559,22 @@ export default function Root() {
                             : c.primary,
                         alignItems: 'center',
                         justifyContent: 'center',
-                        marginTop: -16,
                       })}
                     >
                       <Plus
-                        size={26}
+                        size={21}
                         color={sellerBlocked ? c.textSecondary : c.onPrimary}
                         strokeWidth={2.5}
+                        aria-hidden
                       />
+                      <T
+                        size={12}
+                        semibold
+                        align="center"
+                        color={sellerBlocked ? c.textSecondary : c.onPrimary}
+                      >
+                        Create
+                      </T>
                     </Pressable>
                   );
                 }
@@ -556,6 +584,7 @@ export default function Root() {
                     key={tab.key}
                     accessibilityRole="tab"
                     accessibilityLabel={tab.label}
+                    aria-selected={isSelected}
                     accessibilityState={{ selected: isSelected }}
                     disabled={busy}
                     onPress={() => {
@@ -567,8 +596,19 @@ export default function Root() {
                       go(tab.key, true);
                     }}
                     style={{
-                      flex: 1,
+                      flex: stackedTabs ? 0 : 1,
+                      flexBasis: stackedTabs
+                        ? seller
+                          ? '33.33%'
+                          : '50%'
+                        : undefined,
+                      minWidth: 48,
                       minHeight: 48,
+                      borderRadius: 14,
+                      padding: 4,
+                      backgroundColor: isSelected
+                        ? c.primarySoft
+                        : 'transparent',
                       alignItems: 'center',
                       justifyContent: 'center',
                       gap: 4,
@@ -582,6 +622,7 @@ export default function Root() {
                     <Text
                       style={{
                         fontSize: 12,
+                        textAlign: 'center',
                         fontWeight: isSelected ? '600' : '400',
                         color: tintColor,
                       }}

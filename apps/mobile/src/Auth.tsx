@@ -74,9 +74,7 @@ function DocUploadRow({
           {label}
           {required ? ' *' : ' (optional)'}
         </T>
-        {picked ? (
-          <StatusPill value="Attached" toneOverride="success" />
-        ) : null}
+        {picked ? <StatusPill value="Attached" toneOverride="success" /> : null}
       </View>
       <Pressable
         accessibilityRole="button"
@@ -249,7 +247,8 @@ export function Auth() {
           errs.Licence = 'Enter your driving licence number.';
         }
         if (!f.PayoutAccount?.trim() && !apiTestMode) {
-          errs.PayoutAccount = 'Enter your JazzCash, Easypaisa or bank account.';
+          errs.PayoutAccount =
+            'Enter your JazzCash, Easypaisa or bank account.';
         }
         if (!cnicFront && !apiTestMode) {
           errs.cnicFront = 'Upload your CNIC front photo.';
@@ -502,7 +501,9 @@ export function Auth() {
         <>
           <HeroBanner
             source={
-              rider ? illustrations.riderHomeBanner : illustrations.registerBanner
+              rider
+                ? illustrations.riderHomeBanner
+                : illustrations.registerBanner
             }
             height={156}
             alt={
@@ -616,6 +617,8 @@ export function Auth() {
               variant="auth"
               value={f.Password || ''}
               errorText={fieldErrors.Password}
+              autoComplete="current-password"
+              onSubmit={busy ? undefined : submit}
               on={(v) => updateField('Password', v)}
             />
           </>
@@ -826,9 +829,7 @@ export function Auth() {
                 checked={f.Terms === 'Yes'}
                 on={(v) => updateField('Terms', v ? 'Yes' : 'No')}
               />
-              <View
-                style={{ flexDirection: 'row', gap: 12, paddingStart: 30 }}
-              >
+              <View style={{ flexDirection: 'row', gap: 12, paddingStart: 30 }}>
                 <B
                   kind="link"
                   title="Terms"

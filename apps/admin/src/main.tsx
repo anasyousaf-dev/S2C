@@ -17,7 +17,12 @@ import {
   X,
   RefreshCw,
 } from 'lucide-react';
-import { Brand, Boundary, LoadingSkeleton } from '@s2c/design-tokens/web';
+import {
+  Appearance,
+  Brand,
+  Boundary,
+  LoadingSkeleton,
+} from '@s2c/design-tokens/web';
 import {
   state,
   bootstrapAdmin,
@@ -43,7 +48,16 @@ const SIDEBAR_ITEMS = [
 ] as const;
 
 function App() {
-  const { user, error, busy, loading, offline, socketConnected, companies, overview } = state();
+  const {
+    user,
+    error,
+    busy,
+    loading,
+    offline,
+    socketConnected,
+    companies,
+    overview,
+  } = state();
   const [reveal, show] = useState(false);
   const [newBatchOpen, setNewBatchOpen] = useState(false);
   const location = useLocation();
@@ -76,7 +90,10 @@ function App() {
       <main className="login">
         <div className="access">
           <div className="cover">
-            <Brand subtitle="Admin Console" />
+            <div className="row">
+              <Brand subtitle="Admin Console" />
+              <Appearance />
+            </div>
             <img
               src="/admin-hero.jpg"
               alt="Lahore skyline with Badshahi Mosque, Minar-e-Pakistan, and S2C delivery routes"
@@ -223,7 +240,9 @@ function App() {
             <span
               className="date-pill"
               style={{
-                background: socketConnected ? 'var(--successSoft)' : 'var(--warningSoft)',
+                background: socketConnected
+                  ? 'var(--successSoft)'
+                  : 'var(--warningSoft)',
                 color: socketConnected ? 'var(--success)' : 'var(--warning)',
                 fontWeight: 600,
               }}
@@ -231,6 +250,7 @@ function App() {
               ● {socketConnected ? 'Live' : 'Reconnecting'}
             </span>
             <span className="date-pill">{todayLabel} • Lahore, Pakistan</span>
+            <Appearance />
             <button
               type="button"
               className="btn-outline"
