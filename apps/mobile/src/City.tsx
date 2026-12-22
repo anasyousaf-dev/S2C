@@ -14,11 +14,13 @@ const streets = Array.from(
 const avenue =
   'M-75 55 85 125 Q105 135 123 126L255 51Q268 44 285 49L486 110M83 -80 186 92 292 306M-40 250 122 165 208 136Q237 126 263 138L448 224M-36 18 155 27Q175 28 190 18L345 -71M321 -50 280 48 246 130 195 294';
 const route = 'M81 123 96 130Q105 135 123 126L255 51Q268 44 285 49L310 57';
-const MapArt = memo(function MapArt({
+export const MapArt = memo(function MapArt({
+  centerPickup = false,
   scene,
   progress,
   night,
 }: {
+  centerPickup?: boolean;
   scene: Scene;
   progress: number;
   night: boolean;
@@ -105,7 +107,7 @@ const MapArt = memo(function MapArt({
             <Circle
               key={r}
               cx={195}
-              cy={95}
+              cy={centerPickup ? 129 : 95}
               r={r}
               fill={a.route}
               fillOpacity={0.06}
@@ -114,7 +116,11 @@ const MapArt = memo(function MapArt({
             />
           ))}
           {scene !== 'rider' && (
-            <G transform="translate(195 95)">
+            <G
+              transform={
+                centerPickup ? 'translate(195 129)' : 'translate(195 95)'
+              }
+            >
               <Circle r={6} fill="#0B2133" opacity={0.25} />
               <Path
                 d="M0 0C-6 -9 -21 -20 -21 -32a21 21 0 1 1 42 0C21 -20 6 -9 0 0Z"

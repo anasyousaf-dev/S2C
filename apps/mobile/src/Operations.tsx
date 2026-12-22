@@ -1,9 +1,22 @@
+import { SellerPayments } from './SellerPayments';
+import {
+  SellerList,
+  SellerResults,
+  SellerTitle,
+  SellerStops,
+  SellerHistory,
+  SellerReceipt,
+} from './SellerDeliveries';
 import { City } from './City';
-import { Stops } from './TripTools';
+import { Action, Label, Surface, s, size, space, useInk } from './sellerDesign';
+
+import { HomeMap, Stops } from './TripTools';
 import { ActiveTrips } from './ActiveTrips';
 import { balances } from './balances';
 import { SellerSummary, matches, groups } from './Overview';
 import {
+  Banknote,
+  Repeat2,
   ChevronRight,
   ChevronDown,
   ChevronUp,
@@ -22,9 +35,10 @@ import { availability } from './native';
 import React, { useState, useEffect } from 'react';
 import {
   ActivityIndicator,
+  Switch,
+  Platform,
   Keyboard,
   Pressable,
-  ScrollView,
   Linking,
   Share,
   View,
@@ -97,10 +111,16 @@ export function Stats({ items }: { items: [string, string | number][] }) {
 export function OfferActions() {
   const { data, busy } = useApp(),
     o = data!.offer!,
-    c = useTheme();
+    c = useInk();
   const [seconds, set] = useState(remaining(o.expires));
   useEffect(() => {
-    const t = setInterval(() => set(remaining(o.expires)), 400);
+    const tick = () => {
+      const left = remaining(o.expires);
+      set(left);
+      if (!left) clearInterval(t);
+    };
+    const t = setInterval(tick, 500);
+    tick();
     return () => clearInterval(t);
   }, [o.expires]);
   const respond = (action: string) =>
@@ -117,66 +137,68 @@ export function OfferActions() {
         else throw Error('Assignment not confirmed. Check your deliveries.');
       }
     });
+
   return (
-    <View
-      style={{
-        width: '100%',
-        maxWidth: 580,
-        alignSelf: 'center',
-        paddingHorizontal: 16,
-        paddingVertical: 8,
-        gap: 8,
-        backgroundColor: c.surface,
-      }}
-    >
-      <Row>
-        <T size={15} color={c.muted}>
-          Stop safely first
-        </T>
-        <T color={seconds <= 5 ? c.error : c.warning} size={18} bold>
-          {seconds ? seconds + 's left' : 'Expired'}
-        </T>
-      </Row>
-      <Row>
-        <View style={{ flexGrow: 2, flexBasis: 140 }}>
-          <B
-            title={busy ? 'Confirming…' : 'Accept'}
-            busy={busy}
-            disabled={!seconds}
-            on={() => respond('Accept')}
-          />
+    <View style={{ backgroundColor: c.surface }}>
+      <View
+        style={{
+          width: '100%',
+          maxWidth: size.offerWidth,
+          alignSelf: 'center',
+          paddingHorizontal: space.lg,
+          paddingVertical: space.sm,
+          gap: space.sm,
+        }}
+      >
+        <View style={s.between}>
+          <Label kind="caption" tone="muted">
+            Stop safely first
+          </Label>
+          <Label strong tone={seconds <= 5 ? 'error' : 'warning'}>
+            {seconds ? seconds + 's left' : 'Expired'}
+          </Label>
         </View>
-        <View style={{ flexGrow: 1, flexBasis: 100 }}>
-          <B
-            kind="outline"
-            title="Decline"
-            disabled={busy || !seconds}
-            on={() => respond('Decline')}
-          />
+        <View style={s.row}>
+          <View style={s.grow}>
+            <Action
+              title={busy ? 'Confirming…' : 'Accept'}
+              busy={busy}
+              disabled={!seconds}
+              on={() => respond('Accept')}
+            />
+          </View>
+          <View style={s.grow}>
+            <Action
+              kind="secondary"
+              title="Decline"
+              disabled={busy || !seconds}
+              on={() => respond('Decline')}
+            />
+          </View>
         </View>
-      </Row>
+      </View>
     </View>
   );
 }
 function Offer() {
   const o = useApp().data!.offer!,
-    c = useTheme();
+    c = useInk();
   const { height, fontScale } = useWindowDimensions();
   return (
     <>
+      <View style={s.between}>
+        <Label kind="title">New request</Label>
+        <Label kind="caption" strong>
+          {o.service}
+        </Label>
+      </View>
       {height / fontScale >= 800 && <City scene="route" compact />}
-      <Panel>
-        <Row>
-          <T size={18} bold>
-            New request
-          </T>
-          <Badge value={o.service} />
-        </Row>
-        <View style={{ gap: 4 }}>
-          <Sub>Estimated earnings</Sub>
-          <T size={34} bold color={c.accent}>
-            {money(o.earnings)}
-          </T>
+      <Surface>
+        <View style={s.tight}>
+          <Label kind="caption" tone="muted">
+            Estimated earnings
+          </Label>
+          <Label kind="money">{money(o.earnings)}</Label>
         </View>
         <Stops
           pickup={o.from}
@@ -184,95 +206,146 @@ function Offer() {
           origin={'Pickup · ' + o.pickupKm.toFixed(1) + ' km away'}
           destination={'Drop-off · ' + o.km + ' km trip'}
         />
-        <Row>
-          <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
-            <Timer color={c.muted} size={18} />
-            <Sub>{o.minutes} min</Sub>
+        <View style={s.between}>
+          <View style={s.row}>
+            <Timer color={c.muted} size={size.icon} />
+            <Label tone="body" kind="caption">
+              {o.minutes} min
+            </Label>
           </View>
-          <Sub>
+          <Label tone="body" kind="caption">
             {o.category} · {o.weight} kg
-          </Sub>
-        </Row>
-        <T bold size={17}>
-          {o.cod ? 'Collect COD · ' + money(o.cod) : 'Prepaid'}
-        </T>
-      </Panel>
+          </Label>
+        </View>
+        <View
+          style={[
+            s.row,
+            s.divider,
+            { borderColor: c.line, paddingTop: space.md },
+          ]}
+        >
+          <Banknote size={size.icon} color={c.navy} />
+          <Label strong>
+            {o.cod ? 'Collect COD · ' + money(o.cod) : 'Prepaid · No cash due'}
+          </Label>
+        </View>
+      </Surface>
     </>
   );
 }
 export function Home() {
   const { me, jobs, offer, settings, scenario } = useApp().data!,
     rider = me.role === 'Rider',
-    c = useTheme(),
+    c = useInk(),
     ongoing = jobs.filter(active),
     done = jobs.filter((j) => j.status === 'Delivered');
   const { due: outstanding } = balances(done);
   const capacity = settings['COD limit PKR'] * 100 - outstanding;
-  const { width, fontScale } = useWindowDimensions();
-  const wide = width / fontScale >= 800;
+  const { width, height, fontScale } = useWindowDimensions();
+  const wide = width / fontScale >= size.breakpoint;
+  const compact = height / fontScale < size.compactHeight;
+  if (!rider) return <SellerSummary />;
   if (rider && offer)
     return (
       <View
-        style={{ gap: 12, width: '100%', maxWidth: 540, alignSelf: 'center' }}
+        style={{
+          gap: space.md,
+          width: '100%',
+          maxWidth: size.offerWidth,
+          alignSelf: 'center',
+        }}
       >
         <Offer key={offer.id} />
-        <Sub>Assignment requires confirmation.</Sub>
+        <Label tone="muted" kind="caption">
+          Assignment requires confirmation.
+        </Label>
       </View>
     );
+  const statusRow = (
+    <View style={s.row}>
+      <RadioTower size={size.navIcon} color={me.online ? c.accent : c.muted} />
+      <View style={s.grow}>
+        <Label kind="heading">{me.online ? 'Online' : 'Offline'}</Label>
+        <Label kind="caption" tone="muted">
+          Lahore ·{' '}
+          {me.profile.pin ? 'Location on file' : 'Location unavailable'}
+        </Label>
+      </View>
+    </View>
+  );
+  const recent = jobs.filter((j) => !active(j)).slice(0, 3);
   return (
-    <View style={{ flexDirection: wide ? 'row' : 'column', gap: 20 }}>
-      <View style={{ gap: 12, ...(wide ? { flex: 1 } : {}) }}>
-        {rider ? (
-          <>
-            <Row>
-              <T size={19} bold>
-                Welcome, {me.name.split(' ')[0]}
-              </T>
-              <Badge value={me.status} />
-            </Row>
-            {!ongoing.length && <City scene="rider" />}
+    <View style={wide ? s.cols : s.group}>
+      <View style={[s.group, wide && s.column]}>
+        <View style={s.stack}>
+          <View style={s.between}>
+            <Label kind="title">Welcome, {me.name.split(' ')[0]}</Label>
             <View
-              style={{
-                marginTop: mock && !ongoing.length ? -24 : 0,
-                backgroundColor: c.surface,
-                borderRadius: 26,
-                padding: 18,
-                gap: 12,
-              }}
+              style={[
+                s.chip,
+                { backgroundColor: c.surface, alignSelf: 'center' },
+              ]}
             >
-              <Row>
-                <T size={26} bold>
-                  {me.online ? 'Online' : 'Offline'}
-                </T>
-                <RadioTower size={26} color={me.online ? c.accent : c.muted} />
-              </Row>
-              <Sub>
-                Lahore ·{' '}
-                {me.profile.pin ? 'Location on file' : 'Location unavailable'}
-              </Sub>
+              <Label
+                strong
+                kind="caption"
+                tone={me.status === 'Approved' ? 'success' : 'warning'}
+              >
+                {me.status}
+              </Label>
+            </View>
+          </View>
+          <View
+            style={{ backgroundColor: c.surface, borderRadius: size.radius }}
+          >
+            {!compact && !ongoing.length && <HomeMap scene="rider" />}
+            <View style={s.card}>
+              {!compact && statusRow}
               {me.status === 'Approved' && (capacity > 0 || me.online) ? (
                 <View
-                  style={{
-                    backgroundColor: c.tint,
-                    borderRadius: 18,
-                    paddingHorizontal: 16,
-                    paddingVertical: 12,
-                  }}
+                  style={[
+                    s.between,
+                    {
+                      paddingHorizontal: space.lg,
+                      minHeight: size.button,
+                      paddingVertical: space.xs,
+                      backgroundColor: me.online ? c.soft : c.accent,
+                      borderRadius: size.radius,
+                    },
+                  ]}
                 >
-                  <Toggle
-                    title={me.online ? 'Go offline' : 'Go online'}
+                  <Pressable
+                    accessible={false}
+                    style={[
+                      s.grow,
+                      { minHeight: size.target, justifyContent: 'center' },
+                    ]}
+                    onPress={() => run(() => availability(!me.online))}
+                  >
+                    <Label strong tone={me.online ? 'navy' : 'on'}>
+                      {me.online ? 'Go offline' : 'Go online'}
+                    </Label>
+                  </Pressable>
+                  <Switch
+                    hitSlop={space.sm}
+                    accessibilityLabel={me.online ? 'Go offline' : 'Go online'}
                     value={me.online}
-                    on={(v) => run(() => availability(v))}
+                    onValueChange={(v) => run(() => availability(v))}
+                    trackColor={{ false: c.navy, true: c.accent }}
+                    thumbColor={
+                      Platform.OS === 'android' ? c.surface : undefined
+                    }
                   />
                 </View>
               ) : (
-                <T color={c.warning}>
+                <Label tone="warning">
                   {capacity <= 0
                     ? 'Deposit COD cash to restore capacity.'
                     : 'Approval required before going online.'}
-                </T>
+                </Label>
               )}
-              <Sub>
+              {compact && statusRow}
+              <Label kind="caption" tone="muted">
                 {ongoing.length
                   ? 'Finish your active delivery before accepting more.'
                   : me.online
@@ -280,60 +353,113 @@ export function Home() {
                       ? 'No eligible requests nearby.'
                       : 'Waiting for a new request.'
                     : 'Stop safely before using your phone.'}
-              </Sub>
+              </Label>
             </View>
-            <ActiveTrips jobs={ongoing} rider />
-            <H>Work summary</H>
-            <View style={{ gap: 12 }}>
-              {(['Earnings', 'Cash'] as const).map((page, i) => {
-                const Icon = i ? Wallet : CircleCheck;
-                return (
-                  <Pressable
-                    key={page}
-                    accessibilityRole="button"
-                    onPress={() => go(page, true)}
-                    style={({ pressed }) => ({
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      gap: 12,
-                      padding: 16,
-                      borderRadius: 20,
-                      backgroundColor: pressed ? c.tint : c.surface,
-                    })}
-                  >
-                    <View
-                      style={{
-                        backgroundColor: c.tint,
-                        borderRadius: 16,
-                        padding: 12,
-                      }}
-                    >
-                      <Icon size={22} color={c.accent} />
-                    </View>
-                    <View style={{ flex: 1, gap: 4 }}>
-                      <Sub>{i ? 'Outstanding COD' : 'Today’s earnings'}</Sub>
-                      <T size={23} bold>
-                        {money(i ? outstanding : earnings(done, 1))}
-                      </T>
-                      <Sub>
-                        {i
-                          ? money(capacity) + ' available capacity'
-                          : done.length + ' completed overall'}
-                      </Sub>
-                    </View>
-                    <ChevronRight size={20} color={c.muted} />
-                  </Pressable>
-                );
-              })}
-            </View>
-          </>
-        ) : (
-          <SellerSummary />
-        )}
+            {compact && !ongoing.length && mock && (
+              <View style={{ overflow: 'hidden', borderRadius: size.radius }}>
+                <HomeMap scene="rider" />
+              </View>
+            )}
+          </View>
+        </View>
+        <ActiveTrips jobs={ongoing} />
+        <View style={s.stack}>
+          <Label kind="heading">Work summary</Label>
+          {(['Earnings', 'Cash'] as const).map((page, i) => {
+            const Icon = i ? Wallet : CircleCheck;
+            return (
+              <Pressable
+                key={page}
+                accessibilityRole="button"
+                onPress={() => go(page, true)}
+                style={({ pressed }) => [
+                  s.card,
+                  s.row,
+                  { backgroundColor: pressed ? c.line : c.surface },
+                ]}
+              >
+                <Icon size={size.navIcon} color={c.muted} />
+                <View style={s.grow}>
+                  <Label kind="caption" tone="body">
+                    {i ? 'Outstanding COD' : 'Today’s earnings'}
+                  </Label>
+                  <Label kind="money">
+                    {money(i ? outstanding : earnings(done, 1))}
+                  </Label>
+                  <Label kind="caption" tone="muted">
+                    {i
+                      ? money(capacity) + ' available capacity'
+                      : done.length + ' completed overall'}
+                  </Label>
+                </View>
+                <ChevronRight size={size.icon} color={c.muted} />
+              </Pressable>
+            );
+          })}
+        </View>
       </View>
-      <View style={{ gap: 12, ...(wide ? { flex: 1 } : {}) }}>
-        <H>Recent activity</H>
-        <List jobs={jobs.filter((j) => !active(j)).slice(0, 3)} />
+      <View style={[s.stack, wide && s.column]}>
+        <Label kind="heading">Recent activity</Label>
+        {!recent.length ? (
+          <Surface>
+            <PackageOpen color={c.muted} size={size.navIcon} />
+            <Label strong>No deliveries here yet.</Label>
+            <Label tone="muted">
+              New or matching deliveries will appear here.
+            </Label>
+          </Surface>
+        ) : (
+          recent.map((j) => (
+            <Pressable
+              key={j.id}
+              accessibilityRole="button"
+              onPress={() => openJob(j.id)}
+              style={({ pressed }) => [
+                s.card,
+                { backgroundColor: pressed ? c.line : c.surface },
+              ]}
+            >
+              <View style={s.between}>
+                <Label kind="caption" tone="muted">
+                  {j.id}
+                </Label>
+                <Label
+                  kind="caption"
+                  strong
+                  tone={
+                    j.status === 'Delivered'
+                      ? 'success'
+                      : j.status === 'Failed delivery'
+                        ? 'error'
+                        : 'body'
+                  }
+                >
+                  {j.status}
+                </Label>
+              </View>
+              <View style={s.row}>
+                <View style={s.grow}>
+                  <Label strong>{j.fields['Customer name']}</Label>
+                  <Label tone="body" kind="caption">
+                    {j.fields['Delivery address']}
+                  </Label>
+                  <Label tone="muted" kind="caption">
+                    {date(j.created)} · {j.fields.Service}
+                  </Label>
+                </View>
+                <ChevronRight size={size.icon} color={c.muted} />
+              </View>
+              <View style={s.between}>
+                <Label kind="caption" strong>
+                  {j.cod ? 'COD ' + money(j.cod) : 'Prepaid'}
+                </Label>
+                <Label kind="caption" tone="muted">
+                  Fee {money(j.quote.fee)}
+                </Label>
+              </View>
+            </Pressable>
+          ))
+        )}
       </View>
     </View>
   );
@@ -344,9 +470,13 @@ function earnings(jobs: Job[], days: number) {
     .filter((j) => ((j.history.at(-1)?.at ?? 0) + 18000000) / 86400000 >= start)
     .reduce((n, j) => n + j.quote.earnings, 0);
 }
-function List({ jobs }: { jobs: Job[] }) {
+function List({ jobs, seller }: { jobs: Job[]; seller: boolean }) {
   const [limit, set] = useState(8),
     c = useTheme();
+  if (seller)
+    return (
+      <SellerResults jobs={jobs} limit={limit} more={() => set(limit + 8)} />
+    );
   return (
     <>
       {!jobs.length && (
@@ -366,14 +496,31 @@ function List({ jobs }: { jobs: Job[] }) {
 export function Deliveries() {
   const { query: q, filter: status, data } = useApp();
   const c = useTheme();
-  const results = data!.jobs.filter(
-    (j) =>
-      matches(j, status) &&
-      [j.id, j.fields['Customer name'], j.fields['Delivery address']]
-        .join(' ')
-        .toLowerCase()
-        .includes(q.trim().toLowerCase()),
-  );
+  const seller = data!.me.role === 'Seller';
+  const order = useApp((state) => state.deliveryOrder);
+  const results = data!.jobs
+    .filter(
+      (j) =>
+        matches(j, status) &&
+        [
+          j.id,
+          j.fields['Customer name'],
+          j.fields['Delivery address'],
+          j.fields['Pickup address'],
+        ]
+          .join(' ')
+          .toLowerCase()
+          .includes(q.trim().toLowerCase()),
+    )
+    .sort((a, b) =>
+      order === 'Oldest'
+        ? a.created - b.created
+        : order === 'Active first'
+          ? Number(active(b)) - Number(active(a)) || b.created - a.created
+          : b.created - a.created,
+    );
+  const list = <List seller={seller} key={q + status} jobs={results} />;
+  if (seller) return <SellerList count={results.length}>{list}</SellerList>;
   return (
     <>
       <Input
@@ -381,23 +528,21 @@ export function Deliveries() {
         value={q}
         on={(query) => patch({ query })}
       />
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        style={{ flexGrow: 0 }}
-        contentContainerStyle={{ gap: 8 }}
-      >
+      <View style={[s.row, { flexWrap: 'wrap' }]}>
         {['All', ...Object.keys(groups)].map((filter) => {
           const selected = status === filter;
           return (
             <Pressable
               key={filter}
               accessibilityRole="button"
+              aria-pressed={selected}
               accessibilityState={{ selected }}
               onPress={() => patch({ filter })}
               style={({ pressed }) => ({
-                paddingHorizontal: 16,
-                minHeight: 48,
+                maxWidth: '100%',
+                paddingHorizontal: space.lg,
+                paddingVertical: space.xs,
+                minHeight: size.target,
                 justifyContent: 'center',
                 borderRadius: 24,
                 backgroundColor: selected
@@ -407,19 +552,21 @@ export function Deliveries() {
                     : c.surface,
               })}
             >
-              <T size={15} bold color={selected ? c.onAccent : c.text}>
+              <T size={15} bold center color={selected ? c.onAccent : c.text}>
                 {filter}
               </T>
             </Pressable>
           );
         })}
-      </ScrollView>
+      </View>
       <Row>
-        <T size={15} color={c.muted}>
-          {results.length}
-          {q || status !== 'All' ? ' matching' : ''}
-          {results.length === 1 ? ' delivery' : ' deliveries'}
-        </T>
+        <Select
+          compact
+          label="Sort"
+          value={order}
+          values={['Newest', 'Oldest', 'Active first']}
+          on={(deliveryOrder) => patch({ deliveryOrder })}
+        />
         <Select
           compact
           label="Status"
@@ -428,14 +575,21 @@ export function Deliveries() {
           on={(filter) => patch({ filter })}
         />
       </Row>
-      {(q || status !== 'All') && (
-        <B
-          kind="secondary"
-          title="Clear filters"
-          on={() => patch({ query: '', filter: 'All' })}
-        />
-      )}
-      <List key={q + status} jobs={results} />
+      <Row>
+        <T size={15} color={c.muted}>
+          {results.length}
+          {q || status !== 'All' ? ' matching' : ''}
+          {results.length === 1 ? ' delivery' : ' deliveries'}
+        </T>
+        {(q || status !== 'All') && (
+          <B
+            kind="link"
+            title="Clear filters"
+            on={() => patch({ query: '', filter: 'All' })}
+          />
+        )}
+      </Row>
+      {list}
     </>
   );
 }
@@ -471,6 +625,54 @@ export function Finance() {
   const payout = (state: string) =>
     done.reduce((s, j) => s + (j.payout === state ? j.quote.earnings : 0), 0);
 
+  if (!earn && !cash)
+    return (
+      <SellerPayments
+        pending={amount(pending)}
+        settled={amount(total('Settled'))}
+        breakdown={
+          expanded
+            ? [
+                [
+                  'Total COD collected',
+                  amount(done.reduce((s, j) => s + j.cod, 0)),
+                ],
+                ['Reconciled', amount(total('Reconciled'))],
+                ['Settled', amount(total('Settled'))],
+                ['Failed settlements', amount(total('Failed'))],
+                [
+                  'Delivery fees paid',
+                  amount(
+                    data!.jobs.reduce(
+                      (s, j) => s + (j.paid ? j.quote.fee : 0),
+                      0,
+                    ),
+                  ),
+                ],
+              ]
+            : []
+        }
+        failed={!hidden && total('Failed') > 0}
+        expanded={expanded}
+        toggleBreakdown={() => expand(!expanded)}
+        hidden={hidden}
+        toggleAmounts={() => hide(!hidden)}
+        bankDetails={() => {
+          patch({ f: {} });
+          go('Bank details');
+        }}
+        filter={filter}
+        statuses={['All', ...new Set(records.map(status))]}
+        choose={(v) => {
+          filterBy(v);
+          set(8);
+        }}
+        transactions={visible.slice(0, limit)}
+        status={status}
+        amount={amount}
+        showMore={limit < visible.length ? () => set(limit + 8) : undefined}
+      />
+    );
   return (
     <>
       <Panel hero>
@@ -480,9 +682,7 @@ export function Finance() {
               ? period === 1
                 ? 'Today’s earnings'
                 : 'Last ' + period + ' days'
-              : cash
-                ? 'Outstanding COD'
-                : 'Pending COD settlement'}
+              : 'Outstanding COD'}
           </T>
           <Pressable
             accessibilityRole="button"
@@ -530,9 +730,7 @@ export function Finance() {
         <T color={c.white} size={15}>
           {earn
             ? 'Excludes cash collected for sellers.'
-            : cash
-              ? 'Includes deposits awaiting verification.'
-              : 'Awaiting settlement · Excludes failed transfers.'}
+            : 'Includes deposits awaiting verification.'}
         </T>
       </Panel>
       <Pressable
@@ -551,20 +749,12 @@ export function Finance() {
         })}
       >
         <View style={{ flex: 1, gap: 4 }}>
-          <T bold>
-            {earn
-              ? 'Pending payouts'
-              : cash
-                ? 'Available capacity'
-                : 'Settled COD'}
-          </T>
+          <T bold>{earn ? 'Pending payouts' : 'Available capacity'}</T>
           <T size={20} bold color={c.accent}>
             {amount(
               earn
                 ? payout('Pending')
-                : cash
-                  ? data!.settings['COD limit PKR'] * 100 - due
-                  : total('Settled'),
+                : data!.settings['COD limit PKR'] * 100 - due,
             )}
           </T>
         </View>
@@ -584,60 +774,29 @@ export function Finance() {
                   ['Paid out', amount(payout('Paid'))],
                   ['Completed', done.length],
                 ]
-              : cash
-                ? [
-                    [
-                      'Total collected',
-                      amount(done.reduce((s, j) => s + j.cod, 0)),
-                    ],
-                    [
-                      'Available capacity',
-                      amount(data!.settings['COD limit PKR'] * 100 - due),
-                    ],
-                    ['To deposit', amount(total('Collected'))],
-                    ['Pending verification', amount(total('Deposit pending'))],
-                    [
-                      'Reconciled',
-                      amount(
-                        total('Reconciled') +
-                          total('Settled') +
-                          total('Failed'),
-                      ),
-                    ],
-                  ]
-                : [
-                    [
-                      'Total COD collected',
-                      amount(done.reduce((s, j) => s + j.cod, 0)),
-                    ],
-                    ['Reconciled', amount(total('Reconciled'))],
-                    ['Settled', amount(total('Settled'))],
-                    ['Failed settlements', amount(total('Failed'))],
-                    [
-                      'Delivery fees paid',
-                      amount(
-                        data!.jobs.reduce(
-                          (s, j) => s + (j.paid ? j.quote.fee : 0),
-                          0,
-                        ),
-                      ),
-                    ],
-                  ]
+              : [
+                  [
+                    'Total collected',
+                    amount(done.reduce((s, j) => s + j.cod, 0)),
+                  ],
+                  [
+                    'Available capacity',
+                    amount(data!.settings['COD limit PKR'] * 100 - due),
+                  ],
+                  ['To deposit', amount(total('Collected'))],
+                  ['Pending verification', amount(total('Deposit pending'))],
+                  [
+                    'Reconciled',
+                    amount(
+                      total('Reconciled') + total('Settled') + total('Failed'),
+                    ),
+                  ],
+                ]
           }
         />
       )}
-      {!earn && !cash && (
-        <B
-          title="Bank details"
-          kind="outline"
-          on={() => {
-            patch({ f: {} });
-            go('Bank details');
-          }}
-        />
-      )}
       <Row>
-        <H>{cash ? 'Deposits' : earn ? 'Payout history' : 'Transactions'}</H>
+        <H>{cash ? 'Deposits' : 'Payout history'}</H>
         <Select
           compact
           label="Status"
@@ -678,12 +837,6 @@ export function Finance() {
               {j.fields.Service} · {date(j.created)}
             </Sub>
             {cash && !!j.deposit && <Sub>Deposit · {j.deposit}</Sub>}
-            {!earn && !cash && (
-              <Sub>
-                Delivery fee {amount(j.quote.fee)} ·{' '}
-                {j.paid ? 'Paid' : 'Pending'}
-              </Sub>
-            )}
           </Pressable>
           {cash && !hidden && j.cash === 'Collected' && (
             <Confirm
@@ -713,8 +866,7 @@ export function Confirm({ title, on }: { title: string; on: () => void }) {
         kind={title === 'Record deposit' ? 'secondary' : 'danger'}
         on={() => set(true)}
       />
-      <Sheet open={open} close={() => set(false)}>
-        <H>{title}?</H>
+      <Sheet open={open} close={() => set(false)} title={title + '?'}>
         <B
           title="Confirm"
           on={() => {
@@ -740,6 +892,28 @@ function advanceDelivery(action: string) {
     patch({ f: {} });
   });
 }
+function CollectionDue({ amount }: { amount: number }) {
+  const c = useTheme();
+  return (
+    <View
+      style={{
+        backgroundColor: c.secondary,
+        paddingHorizontal: 14,
+        paddingVertical: 10,
+        borderRadius: 16,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 10,
+      }}
+    >
+      <Banknote size={21} color={c.text} />
+      <T bold size={16}>
+        {amount ? 'Collect COD · ' + money(amount) : 'Prepaid · No cash due'}
+      </T>
+    </View>
+  );
+}
+
 export function RiderStep() {
   const { data, id, busy } = useApp(),
     j = data?.jobs.find((job) => job.id === id);
@@ -756,6 +930,11 @@ export function RiderStep() {
     <View
       style={{ padding: 12, width: '100%', maxWidth: 640, alignSelf: 'center' }}
     >
+      {i === 8 && (
+        <View style={{ marginBottom: 8 }}>
+          <CollectionDue amount={j.cod} />
+        </View>
+      )}
       <B title={stages[i + 1]} busy={busy} on={() => advanceDelivery('Next')} />
     </View>
   );
@@ -769,6 +948,11 @@ function Verification({ j, i }: { j: Job; i: number }) {
     <View
       style={{ padding: 12, width: '100%', maxWidth: 640, alignSelf: 'center' }}
     >
+      {i === 9 && (
+        <View style={{ marginBottom: 8 }}>
+          <CollectionDue amount={j.cod} />
+        </View>
+      )}
       <B
         title={title}
         busy={busy}
@@ -777,18 +961,13 @@ function Verification({ j, i }: { j: Job; i: number }) {
           set(true);
         }}
       />
-      <Sheet open={open} close={() => set(false)}>
-        <H>{title}</H>
+      <Sheet open={open} close={() => set(false)} title={title}>
         <Sub>
           {i === 6
             ? 'Enter the seller’s code and attach parcel evidence.'
             : 'Enter the customer’s code after handing over the parcel.'}
         </Sub>
-        {i === 9 && (
-          <T size={22} bold>
-            {j.cod ? 'Collect ' + money(j.cod) : 'Prepaid · No cash due'}
-          </T>
-        )}
+        {i === 9 && <CollectionDue amount={j.cod} />}
         {error ? (
           <View accessibilityRole="alert">
             <T color={c.error}>{error}</T>
@@ -839,6 +1018,33 @@ function Verification({ j, i }: { j: Job; i: number }) {
     </View>
   );
 }
+
+function DeliveryLayout({
+  enabled,
+  columns,
+  column,
+  compact,
+  children,
+}: {
+  enabled: boolean;
+  columns?: boolean;
+  column?: boolean;
+  compact?: boolean;
+  children: React.ReactNode;
+}) {
+  if (!enabled) return <>{children}</>;
+  return (
+    <View
+      style={
+        columns
+          ? s.cols
+          : [{ gap: compact ? space.sm : space.lg }, column && s.column]
+      }
+    >
+      {children}
+    </View>
+  );
+}
 export function Delivery() {
   const { data, id, f } = useApp(),
     j = data!.jobs.find((x) => x.id === id),
@@ -846,321 +1052,404 @@ export function Delivery() {
     [expanded, set] = useState(false),
     [contacts, showContacts] = useState(false),
     [link, display] = useState('');
-  const c = useTheme();
+  const c = useTheme(),
+    ink = useInk(),
+    { width, fontScale } = useWindowDimensions();
+  const wide = !rider && width / fontScale >= size.breakpoint;
+  const Section = rider ? Panel : Surface;
   if (!j) return <Sub>Delivery unavailable. Return to your deliveries.</Sub>;
   const i = stages.indexOf(j.status),
     d = j.fields,
+    stop = i <= 6 || i >= 11 ? 'Pickup' : 'Delivery',
+    instructions = d[stop + ' instructions'],
     u = data!.users.find((x) => x.id === j.rider);
 
   return (
     <>
-      <Row>
-        <H>{id}</H>
-        <Badge value={j.status} />
-      </Row>
-      {i === 10 && (
+      {rider ? (
         <Row>
-          <CircleCheck color={c.success} />
-          <T bold color={c.success}>
-            Delivery complete
-          </T>
+          <H>{id}</H>
+          <Badge value={j.status} />
         </Row>
+      ) : (
+        <SellerTitle job={j} />
       )}
-      {i === 2 && (
-        <>
-          <City scene="search" />
-          <Panel>
-            <View style={{ alignItems: 'center', gap: 12 }}>
-              <View
-                style={{
-                  padding: 20,
-                  borderRadius: 48,
-                  backgroundColor: c.tint,
-                }}
-              >
-                <RadioTower size={36} color={c.accent} />
-              </View>
-              <Row>
-                <ActivityIndicator color={c.accent} />
-                <H>Searching nearby</H>
-              </Row>
-              <T>{d['Pickup address']}</T>
-            </View>
-            <Sub>
-              {j.radius ? j.radius + ' km search area' : 'Matching in progress'}{' '}
-              · Waiting for a confirmed match
-            </Sub>
-          </Panel>
-        </>
-      )}
-      {i === 1 && <Sub>Dispatch scheduled for {date(j.start)}</Sub>}
-      {i === 3 && (
-        <>
-          <B
-            title="Retry search"
-            on={() => run(() => api.call('assignment/retry', { id }))}
-          />
-          {d.Service === 'Instant' && (
-            <B
-              kind="outline"
-              title="Review same-day alternative"
-              on={() => {
-                startBooking();
-                patch({
-                  f: { ...d, Service: 'Same-day', replacing: id },
-                  step: 3,
-                  quote: undefined,
-                });
-              }}
-            />
-          )}
-        </>
-      )}
-      {active(j) && (
-        <>
-          <RouteMap j={j} />
-          <Sub>
-            {mock ? 'Simulated GPS · ' : ''}
-            {j.updated && Date.now() - j.updated < 90000
-              ? 'Updated ' + date(j.updated)
-              : 'Location stale or unavailable'}{' '}
-            · Estimate {j.quote.minutes} min
-          </Sub>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-            {rider && (
-              <View style={{ flexGrow: 1, flexBasis: 128 }}>
-                <B
-                  icon={<Navigation color={c.accent} size={20} />}
-                  title="Navigate"
-                  kind="secondary"
-                  on={() =>
-                    run(async () => {
-                      await Linking.openURL(
-                        'https://www.google.com/maps/dir/?api=1&destination=' +
-                          encodeURIComponent(
-                            d[
-                              i <= 6 || i >= 11
-                                ? 'Pickup address'
-                                : 'Delivery address'
-                            ],
-                          ),
-                      );
-                    })
-                  }
-                />
-              </View>
-            )}
-            <View style={{ flexGrow: 1, flexBasis: 128 }}>
-              <B kind="outline" title="Tracking details" on={() => set(true)} />
-            </View>
-          </View>
-          {rider && (
-            <B
-              title="Contact stops"
-              kind="link"
-              icon={<Phone size={18} color={c.accent} />}
-              on={() => showContacts(true)}
-            />
-          )}
-          <Sheet open={expanded} close={() => set(false)}>
-            <H>{j.status}</H>
-            <T>
-              {d['Pickup address']} → {d['Delivery address']}
-            </T>
-            <Sub>
-              {u?.name ? u.name + ' · ' : ''}
-              {j.quote.km} km
-            </Sub>
-            <Timeline j={j} />
-          </Sheet>
-        </>
-      )}
-      <Panel>
-        <Stops
-          pickup={d['Pickup address']}
-          drop={d['Delivery address']}
-          origin={'Pickup · ' + d['Contact person']}
-          destination={'Deliver to · ' + d['Customer name']}
-        />
-        {['Pickup', 'Delivery'].map((label) =>
-          d[label + ' instructions'] ? (
-            <T key={label}>
-              {label} · {d[label + ' instructions']}
-            </T>
-          ) : null,
-        )}
-        <Row>
-          <Sub>{d.Service}</Sub>
-          <T bold>{j.cod ? 'COD ' + money(j.cod) : 'Prepaid'}</T>
-        </Row>
-      </Panel>
-      {rider && (active(j) || i === 11) && (
-        <Sheet open={contacts} close={() => showContacts(false)}>
-          <H>Contact stops</H>
-          {['Contact number', 'Customer phone'].map((k) => (
-            <B
-              key={k}
-              icon={<Phone size={18} color={c.accent} />}
-              title={
-                (k === 'Contact number' ? 'Call seller' : 'Call customer') +
-                ' · ' +
-                d[k]
-              }
-              kind="link"
-              on={() =>
-                run(async () => {
-                  if (mock) throw Error('Calls disabled for sample numbers.');
-                  await Linking.openURL('tel:' + d[k]);
-                })
-              }
-            />
-          ))}
-        </Sheet>
-      )}
-      {rider && (active(j) || i === 11) && (
-        <Panel>
-          <H>
-            {i === 6
-              ? 'Verify pickup'
-              : i === 9
-                ? 'Confirm handover'
-                : i >= 11
-                  ? 'Return to seller'
-                  : i < 6
-                    ? 'Go to pickup'
-                    : 'Go to customer'}
-          </H>
-          <Sub>Stop safely before taking action.</Sub>
-          {i === 11 && (
+      <DeliveryLayout enabled={!rider} columns={wide}>
+        <DeliveryLayout enabled={!rider} column={wide}>
+          {i === 2 && (
             <>
-              <B
-                icon={<Navigation color={c.accent} size={20} />}
-                title="Navigate"
-                kind="secondary"
-                on={() =>
-                  run(async () => {
-                    await Linking.openURL(
-                      'https://www.google.com/maps/dir/?api=1&destination=' +
-                        encodeURIComponent(
-                          d[
-                            i <= 6 || i >= 11
-                              ? 'Pickup address'
-                              : 'Delivery address'
-                          ],
-                        ),
-                    );
-                  })
-                }
-              />
-              <B
-                title="Contact stops"
-                kind="link"
-                on={() => showContacts(true)}
-              />
+              <City scene="search" />
+              <Section>
+                <View style={{ alignItems: 'center', gap: 12 }}>
+                  <View
+                    style={{
+                      padding: 20,
+                      borderRadius: 48,
+                      backgroundColor: c.tint,
+                    }}
+                  >
+                    <RadioTower size={36} color={c.accent} />
+                  </View>
+                  <Row>
+                    <ActivityIndicator color={c.accent} />
+                    <H>Searching nearby</H>
+                  </Row>
+                  <T>{d['Pickup address']}</T>
+                </View>
+                <Sub>
+                  {j.radius
+                    ? j.radius + ' km search area'
+                    : 'Matching in progress'}{' '}
+                  · Waiting for a confirmed match
+                </Sub>
+              </Section>
             </>
           )}
-          {i >= 7 && i <= 9 && (
+          {i === 1 && <Sub>Dispatch scheduled for {date(j.start)}</Sub>}
+          {i === 3 && (
             <>
-              <Select
-                label="Failure reason"
-                values={['Customer unavailable', 'Refused', 'Damaged']}
-                value={f.Reason}
-                on={(v) => field('Reason', v)}
+              <B
+                title="Retry search"
+                on={() => run(() => api.call('assignment/retry', { id }))}
               />
-              {f.Reason && (
-                <Confirm
-                  title="Report failed delivery"
-                  on={() => advanceDelivery('Fail')}
+              {d.Service === 'Instant' && (
+                <B
+                  kind="outline"
+                  title="Review same-day alternative"
+                  on={() => {
+                    startBooking();
+                    patch({
+                      f: { ...d, Service: 'Same-day', replacing: id },
+                      step: 3,
+                      quote: undefined,
+                    });
+                  }}
                 />
               )}
             </>
           )}
-          <B kind="link" title="Emergency support" on={() => go('Support')} />
-        </Panel>
-      )}
-      {!rider && i >= 4 && u && (
-        <Panel>
-          <Row>
-            <H>{u.name}</H>
-            <Badge value="Rider" />
-          </Row>
-          <Sub>Rider rating · {u.profile.Rating}</Sub>
           {active(j) && (
-            <B
-              title="Contact rider"
-              on={() =>
-                run(async () => {
-                  if (mock) throw Error('Calls disabled for sample numbers.');
-                  await Linking.openURL('tel:' + u.phone);
-                })
-              }
-            />
+            <>
+              {rider && (
+                <View style={{ gap: 4 }}>
+                  <T color={c.accent} size={15} bold>
+                    {i >= 11
+                      ? 'Return to seller'
+                      : i <= 6
+                        ? 'Pickup stop'
+                        : 'Delivery stop'}
+                  </T>
+                  <T size={23} bold>
+                    {d[stop + ' address']}
+                  </T>
+                  {!!instructions && <Sub>{instructions}</Sub>}
+                </View>
+              )}
+              <DeliveryLayout enabled={!rider} compact>
+                <RouteMap j={j} />
+                <Sub>
+                  {mock ? 'Simulated GPS · ' : ''}
+                  {j.updated && Date.now() - j.updated < 90000
+                    ? 'Updated ' + date(j.updated)
+                    : 'Location stale or unavailable'}{' '}
+                  · Estimate {j.quote.minutes} min
+                </Sub>
+              </DeliveryLayout>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                {rider && (
+                  <View style={{ flexGrow: 1, flexBasis: 128 }}>
+                    <B
+                      icon={<Navigation color={c.accent} size={20} />}
+                      title="Navigate"
+                      kind="secondary"
+                      on={() =>
+                        run(async () => {
+                          await Linking.openURL(
+                            'https://www.google.com/maps/dir/?api=1&destination=' +
+                              encodeURIComponent(
+                                d[
+                                  i <= 6 || i >= 11
+                                    ? 'Pickup address'
+                                    : 'Delivery address'
+                                ],
+                              ),
+                          );
+                        })
+                      }
+                    />
+                  </View>
+                )}
+                <View style={{ flexGrow: 1, flexBasis: 128 }}>
+                  <B
+                    kind="outline"
+                    title="Tracking details"
+                    on={() => set(true)}
+                  />
+                </View>
+              </View>
+              {rider && (
+                <B
+                  title="Contact stops"
+                  kind="link"
+                  icon={<Phone size={18} color={c.accent} />}
+                  on={() => showContacts(true)}
+                />
+              )}
+              <Sheet open={expanded} close={() => set(false)} title={j.status}>
+                <T>
+                  {d['Pickup address']} → {d['Delivery address']}
+                </T>
+                <Sub>
+                  {u?.name ? u.name + ' · ' : ''}
+                  {j.quote.km} km
+                </Sub>
+                {rider ? <Timeline j={j} /> : <SellerHistory job={j} inline />}
+              </Sheet>
+            </>
           )}
-        </Panel>
-      )}
-      <Panel>
-        <Row>
-          <H>Receipt</H>
-          <Badge value={d.Service} />
-        </Row>
-        <Sub>
-          {date(j.created)} · {j.id}
-        </Sub>
-        <T>
-          {d.Description} · {d.Weight} kg
-        </T>
-        {!!d['Special handling'] && <Sub>{d['Special handling']}</Sub>}
-        <Row>
-          <Sub>Delivery fee · {j.paid ? 'Paid' : 'Pending'}</Sub>
-          <T bold>{money(j.quote.fee)}</T>
-        </Row>
-        <Row>
-          <Sub>Customer collection</Sub>
-          <T bold>{j.cod ? money(j.cod) : 'Prepaid'}</T>
-        </Row>
-        <Sub>
-          {d['Payment method']} · COD {j.cash}
-        </Sub>
-        {rider && (
-          <T>
-            Earnings {money(j.quote.earnings)} · {j.payout}
-          </T>
-        )}
-      </Panel>
-      {!rider && (
-        <>
-          <B
-            title={mock ? 'Check demo tracking link' : 'Share tracking link'}
-            on={() =>
-              run(async () => {
-                const url =
-                  process.env.EXPO_PUBLIC_TRACKING_URL ||
-                  (mock ? 'http://localhost:5174' : '');
-                if (!url) throw Error('Tracking URL unavailable.');
-                const message = url + '/track/' + j.token;
-                if (mock || !Share.share) {
-                  display(
-                    mock && j.token !== 'lahore-demo'
-                      ? 'Local demo records are independent. Use /track/lahore-demo for the shared example.'
-                      : message,
-                  );
-                  return;
+          <Section>
+            {rider ? (
+              <>
+                <Stops
+                  pickup={d['Pickup address']}
+                  drop={d['Delivery address']}
+                  origin={'Pickup · ' + d['Contact person']}
+                  destination={'Deliver to · ' + d['Customer name']}
+                />
+                {['Pickup', 'Delivery'].map((label) =>
+                  d[label + ' instructions'] &&
+                  !(rider && active(j) && label === stop) ? (
+                    <T key={label}>
+                      {label} · {d[label + ' instructions']}
+                    </T>
+                  ) : null,
+                )}
+                <Row>
+                  <Sub>{d.Service}</Sub>
+                  <T bold>{j.cod ? 'COD ' + money(j.cod) : 'Prepaid'}</T>
+                </Row>
+              </>
+            ) : (
+              <SellerStops job={j} />
+            )}
+            {!rider && i === 10 && (
+              <>
+                <Sub>
+                  Reuse both stops with fresh recipient and parcel details.
+                </Sub>
+                <B
+                  title="Send along this route"
+                  icon={<Repeat2 size={size.icon} color={ink.on} />}
+                  on={() => {
+                    startBooking();
+                    for (const key of [
+                      'Pickup address',
+                      'Pickup pin',
+                      'Delivery address',
+                      'Destination pin',
+                    ])
+                      field(key, d[key] || '');
+                  }}
+                />
+              </>
+            )}
+          </Section>
+        </DeliveryLayout>
+        <DeliveryLayout enabled={!rider} column={wide}>
+          {rider && (active(j) || i === 11) && (
+            <Sheet
+              open={contacts}
+              close={() => showContacts(false)}
+              title="Contact stops"
+            >
+              {['Contact number', 'Customer phone'].map((k) => (
+                <B
+                  key={k}
+                  icon={<Phone size={18} color={c.accent} />}
+                  title={
+                    (k === 'Contact number' ? 'Call seller' : 'Call customer') +
+                    ' · ' +
+                    d[k]
+                  }
+                  kind="link"
+                  on={() =>
+                    run(async () => {
+                      if (mock)
+                        throw Error('Calls disabled for sample numbers.');
+                      await Linking.openURL('tel:' + d[k]);
+                    })
+                  }
+                />
+              ))}
+            </Sheet>
+          )}
+          {rider && (active(j) || i === 11) && (
+            <Panel>
+              <H>
+                {i === 6
+                  ? 'Verify pickup'
+                  : i === 9
+                    ? 'Confirm handover'
+                    : i >= 11
+                      ? 'Return to seller'
+                      : i < 6
+                        ? 'Go to pickup'
+                        : 'Go to customer'}
+              </H>
+              <Sub>Stop safely before taking action.</Sub>
+              {i === 11 && (
+                <>
+                  <B
+                    icon={<Navigation color={c.accent} size={20} />}
+                    title="Navigate"
+                    kind="secondary"
+                    on={() =>
+                      run(async () => {
+                        await Linking.openURL(
+                          'https://www.google.com/maps/dir/?api=1&destination=' +
+                            encodeURIComponent(
+                              d[
+                                i <= 6 || i >= 11
+                                  ? 'Pickup address'
+                                  : 'Delivery address'
+                              ],
+                            ),
+                        );
+                      })
+                    }
+                  />
+                  <B
+                    title="Contact stops"
+                    kind="link"
+                    on={() => showContacts(true)}
+                  />
+                </>
+              )}
+              {i >= 7 && i <= 9 && (
+                <>
+                  <Select
+                    label="Failure reason"
+                    values={['Customer unavailable', 'Refused', 'Damaged']}
+                    value={f.Reason}
+                    on={(v) => field('Reason', v)}
+                  />
+                  {f.Reason && (
+                    <Confirm
+                      title="Report failed delivery"
+                      on={() => advanceDelivery('Fail')}
+                    />
+                  )}
+                </>
+              )}
+              <B
+                kind="link"
+                title="Emergency support"
+                on={() => go('Support')}
+              />
+            </Panel>
+          )}
+          {!rider && i >= 4 && u && (
+            <Surface>
+              <View style={s.between}>
+                <Label kind="heading">{u.name}</Label>
+                <Label kind="caption" tone="muted">
+                  Rider
+                </Label>
+              </View>
+              <Label kind="caption" tone="muted">
+                Rider rating · {u.profile.Rating}
+              </Label>
+              {active(j) && (
+                <B
+                  title="Contact rider"
+                  on={() =>
+                    run(async () => {
+                      if (mock)
+                        throw Error('Calls disabled for sample numbers.');
+                      await Linking.openURL('tel:' + u.phone);
+                    })
+                  }
+                />
+              )}
+            </Surface>
+          )}
+          {rider ? (
+            <Panel>
+              <Row>
+                <H>Receipt</H>
+                <Badge value={d.Service} />
+              </Row>
+              <Sub>
+                {date(j.created)} · {j.id}
+              </Sub>
+              <T>
+                {d.Description} · {d.Weight} kg
+              </T>
+              {!!d['Special handling'] && <Sub>{d['Special handling']}</Sub>}
+              <Row>
+                <Sub>Delivery fee · {j.paid ? 'Paid' : 'Pending'}</Sub>
+                <T bold>{money(j.quote.fee)}</T>
+              </Row>
+              <Row>
+                <Sub>Customer collection</Sub>
+                <T bold>{j.cod ? money(j.cod) : 'Prepaid'}</T>
+              </Row>
+              <Sub>
+                {d['Payment method']} · COD {j.cash}
+              </Sub>
+              {rider && (
+                <T>
+                  Earnings {money(j.quote.earnings)} · {j.payout}
+                </T>
+              )}
+            </Panel>
+          ) : (
+            <SellerReceipt job={j} />
+          )}
+          {!rider && (
+            <>
+              <B
+                kind={active(j) || i === 10 || i === 3 ? 'outline' : 'primary'}
+                title={
+                  mock ? 'Check demo tracking link' : 'Share tracking link'
                 }
-                await Share.share({ message });
-              })
-            }
-          />
-          {!!link && <Sub>{link}</Sub>}
-          {i < 5 && (
-            <Confirm
-              title="Cancel delivery"
-              on={() => advanceDelivery('Cancel')}
-            />
+                on={() =>
+                  run(async () => {
+                    const url =
+                      process.env.EXPO_PUBLIC_TRACKING_URL ||
+                      (mock ? 'http://localhost:5174' : '');
+                    if (!url) throw Error('Tracking URL unavailable.');
+                    const message = url + '/track/' + j.token;
+                    if (mock || !Share.share) {
+                      display(
+                        mock && j.token !== 'lahore-demo'
+                          ? 'Local demo records are independent. Use /track/lahore-demo for the shared example.'
+                          : message,
+                      );
+                      return;
+                    }
+                    await Share.share({ message });
+                  })
+                }
+              />
+              {!!link && <Sub>{link}</Sub>}
+              {i < 5 && (
+                <Confirm
+                  title="Cancel delivery"
+                  on={() => advanceDelivery('Cancel')}
+                />
+              )}
+            </>
           )}
-        </>
-      )}
-      <B title="Report an issue" kind="outline" on={() => go('Support')} />
-      {!active(j) && <Timeline j={j} />}
+          <B
+            title="Report an issue"
+            kind={rider ? 'outline' : 'link'}
+            on={() => go('Support')}
+          />
+          {!active(j) &&
+            (rider ? <Timeline j={j} /> : <SellerHistory job={j} />)}
+        </DeliveryLayout>
+      </DeliveryLayout>
     </>
   );
 }

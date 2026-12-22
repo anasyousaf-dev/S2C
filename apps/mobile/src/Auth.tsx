@@ -7,7 +7,7 @@ import {
   Paperclip,
   CheckCircle2,
 } from 'lucide-react-native';
-import { View, Keyboard } from 'react-native';
+import { View, Keyboard, useWindowDimensions } from 'react-native';
 import React from 'react';
 import { Welcome, Roles } from './Welcome';
 
@@ -27,6 +27,7 @@ import {
 } from './store';
 export function Auth() {
   const c = useTheme();
+  const { width, fontScale } = useWindowDimensions();
   const { page, f, step, busy } = useApp(),
     rider = f.Role === 'Rider';
   const seller = [
@@ -122,6 +123,7 @@ export function Auth() {
           <View
             style={{
               flexDirection: 'row',
+              flexWrap: width / fontScale < 200 ? 'wrap' : 'nowrap',
               gap: 4,
               padding: 4,
               backgroundColor: c.secondary,
@@ -129,17 +131,26 @@ export function Auth() {
             }}
           >
             {['Seller', 'Rider'].map((Role) => (
-              <View key={Role} style={{ flex: 1 }}>
+              <View
+                key={Role}
+                style={{
+                  flex: 1,
+                  minWidth: width / fontScale < 200 ? '100%' : 0,
+                }}
+              >
                 <B
                   title={Role}
+                  disabled={busy}
                   icon={
                     Role === 'Seller' ? (
                       <Store
+                        aria-hidden
                         size={19}
                         color={Role === f.Role ? c.onAccent : c.accent}
                       />
                     ) : (
                       <Bike
+                        aria-hidden
                         size={19}
                         color={Role === f.Role ? c.onAccent : c.accent}
                       />
@@ -231,6 +242,7 @@ export function Auth() {
         <B
           kind="secondary"
           title="Fill demo account"
+          disabled={busy}
           on={() =>
             patch({
               f: {
@@ -249,7 +261,14 @@ export function Auth() {
         </Sub>
       )}
       <View style={{ gap: 16 }}>
-        <Form labels={labels} f={f} set={field} />
+        <Form
+          labels={labels}
+          f={f}
+          set={field}
+          editable={!busy}
+          onSubmit={!busy && (login || verify) ? submit : undefined}
+          passwordAutoComplete={login ? 'current-password' : 'new-password'}
+        />
       </View>
       {register &&
         rider &&
@@ -312,6 +331,7 @@ export function Auth() {
         <B
           kind="link"
           title="Resend code"
+          disabled={busy}
           on={() =>
             run(
               () => api.call('auth/otp', { Phone: f.Phone, Role: f.Role }),
@@ -325,6 +345,7 @@ export function Auth() {
           <B
             kind="outline"
             title="Create account"
+            disabled={busy}
             on={() => {
               patch({ f: { Role: f.Role }, step: 0 });
               go('Register');
@@ -333,6 +354,7 @@ export function Auth() {
           <B
             kind="link"
             title="Forgot password"
+            disabled={busy}
             on={() => {
               patch({ f: { Role: f.Role, Phone: f.Phone } });
               go('Reset password');

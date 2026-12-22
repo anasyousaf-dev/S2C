@@ -1,6 +1,6 @@
 import dayLogo from '../assets/branding/runtime/light.png';
 import nightLogo from '../assets/branding/runtime/dark.png';
-import { light, dark, metrics as scale } from './theme';
+import { dark, metrics as scale } from './theme';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { phone, point } from '@s2c/shared';
 import {
@@ -22,7 +22,7 @@ import {
   X,
 } from 'lucide-react-native';
 
-import React, { createContext, useContext, useState, ReactNode } from 'react';
+import React, { useContext, useState, ReactNode } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -31,6 +31,8 @@ import {
   View,
   StyleSheet,
   TextInput,
+  type TextInputProps,
+  useWindowDimensions,
   ActivityIndicator,
   AccessibilityInfo,
   Modal,
@@ -48,8 +50,18 @@ import {
   EyeOff,
   ChevronDown,
 } from 'lucide-react-native';
-export const Theme = createContext(light);
-export const useTheme = () => useContext(Theme);
+import {
+  Theme,
+  useTheme,
+  SellerDeliveryStyle,
+  BookingStyle,
+  useInk,
+  Label,
+  size,
+  space,
+  s,
+} from './design';
+export { Theme, useTheme };
 export const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
@@ -80,10 +92,40 @@ export function T({
   size = scale.type.body,
   bold = false,
   color,
-}: Children & { size?: number; bold?: boolean; color?: string }) {
-  const c = useTheme();
+  center = false,
+  heading = false,
+}: Children & {
+  size?: number;
+  bold?: boolean;
+  color?: string;
+  center?: boolean;
+  heading?: boolean;
+}) {
+  const c = useTheme(),
+    delivery = useContext(SellerDeliveryStyle);
+  if (delivery)
+    return (
+      <Label
+        center={center}
+        heading={heading}
+        kind={size >= 22 ? 'heading' : size <= 15 ? 'caption' : 'body'}
+        strong={bold && size < 22}
+        tone={
+          color === c.muted
+            ? 'muted'
+            : color === c.error
+              ? 'error'
+              : color === c.accent
+                ? 'accent'
+                : 'navy'
+        }
+      >
+        {children}
+      </Label>
+    );
   return (
     <Text
+      accessibilityRole={heading ? 'header' : undefined}
       style={{
         flexShrink: 1,
         fontSize: size,
@@ -92,6 +134,7 @@ export function T({
         letterSpacing: size >= 22 ? -size * 0.04 : -size * 0.012,
         color: color || c.text,
         fontVariant: ['tabular-nums'],
+        textAlign: center ? 'center' : undefined,
       }}
     >
       {children}
@@ -107,9 +150,43 @@ export function Sub({ children }: Children) {
 }
 export function H({ children }: Children) {
   return (
-    <T size={22} bold>
+    <T size={22} bold heading>
       {children}
     </T>
+  );
+}
+export function Notice({
+  children,
+  tone = 'error',
+  compact = false,
+}: Children & { tone?: 'error' | 'success' | 'info'; compact?: boolean }) {
+  const c = useTheme();
+  const color = c[tone];
+  return (
+    <View
+      accessibilityRole={tone === 'error' ? 'alert' : undefined}
+      accessibilityLiveRegion="polite"
+      aria-live="polite"
+      style={{
+        paddingHorizontal: space.lg,
+        paddingVertical: compact ? space.sm : space.md,
+        borderRadius: size.radius,
+        borderStartWidth: 3,
+        borderColor: color,
+        backgroundColor: color + '16',
+      }}
+    >
+      <Text
+        style={{
+          color,
+          fontSize: compact ? 14 : 15,
+          lineHeight: 21,
+          fontWeight: '600',
+        }}
+      >
+        {children}
+      </Text>
+    </View>
   );
 }
 export function Row({ children }: Children) {
@@ -174,6 +251,7 @@ export function B({
   kind = 'primary',
   disabled = false,
   selected,
+  expanded,
   busy = false,
   icon,
 }: {
@@ -182,16 +260,90 @@ export function B({
   kind?: 'primary' | 'secondary' | 'outline' | 'danger' | 'link';
   disabled?: boolean;
   selected?: boolean;
+  expanded?: boolean;
   busy?: boolean;
   icon?: ReactNode;
 }) {
-  const c = useTheme();
+  const c = useTheme(),
+    delivery = useContext(SellerDeliveryStyle),
+    ink = useInk();
   const [focus, set] = useState(false);
+  if (delivery)
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={title}
+        aria-busy={busy || undefined}
+        aria-expanded={expanded}
+        aria-pressed={selected}
+        accessibilityState={{
+          disabled: disabled || busy,
+          busy,
+          selected,
+          expanded,
+        }}
+        disabled={disabled || busy}
+        onPress={on}
+        onFocus={() => set(true)}
+        onBlur={() => set(false)}
+        style={({ pressed }) => [
+          s.button,
+          {
+            paddingHorizontal: space.lg,
+            borderColor: focus
+              ? kind === 'primary'
+                ? ink.on
+                : ink.accent
+              : kind === 'outline'
+                ? ink.edge
+                : 'transparent',
+            borderWidth: size.focus,
+            opacity: disabled || pressed ? 0.7 : 1,
+            backgroundColor:
+              kind === 'primary'
+                ? ink.accent
+                : kind === 'outline'
+                  ? ink.surface
+                  : kind === 'secondary'
+                    ? ink.soft
+                    : 'transparent',
+          },
+        ]}
+      >
+        {busy && (
+          <ActivityIndicator color={kind === 'primary' ? ink.on : ink.navy} />
+        )}
+        <Label
+          strong
+          center
+          tone={
+            kind === 'primary'
+              ? 'on'
+              : kind === 'danger'
+                ? 'error'
+                : kind === 'link'
+                  ? 'accent'
+                  : 'navy'
+          }
+        >
+          {title}
+        </Label>
+        {!busy && icon}
+      </Pressable>
+    );
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={title}
-      accessibilityState={{ disabled: disabled || busy, busy, selected }}
+      aria-busy={busy || undefined}
+      aria-expanded={expanded}
+      aria-pressed={selected}
+      accessibilityState={{
+        disabled: disabled || busy,
+        busy,
+        selected,
+        expanded,
+      }}
       onFocus={() => set(true)}
       onBlur={() => set(false)}
       disabled={disabled || busy}
@@ -215,15 +367,20 @@ export function B({
                   : 'transparent',
           borderWidth: 1.5,
           borderColor: focus
-            ? c.focus
+            ? kind === 'primary'
+              ? c.onAccent
+              : c.focus
             : kind === 'outline'
-              ? c.border
+              ? c.field
               : 'transparent',
         },
       ]}
     >
-      {busy && <ActivityIndicator color={c.onAccent} />}
+      {busy && (
+        <ActivityIndicator color={kind === 'primary' ? c.onAccent : c.accent} />
+      )}
       <T
+        center
         size={kind === 'link' ? 15 : 17}
         bold
         color={
@@ -242,22 +399,39 @@ export function B({
 }
 export function Input({
   label,
+  filled = false,
   value,
   on,
+  autoComplete,
+  onSubmit,
+  editable = true,
 }: {
   label: string;
+  filled?: boolean;
   value: string;
   on: (s: string) => void;
+  autoComplete?: TextInputProps['autoComplete'];
+  onSubmit?: () => void;
+  editable?: boolean;
 }) {
-  const c = useTheme();
+  const c = useTheme(),
+    ink = useInk(),
+    delivery = useContext(SellerDeliveryStyle) && !filled,
+    filledStyle = useContext(BookingStyle) || filled;
   const [focus, set] = useState(false),
     [shown, reveal] = useState(false);
+  const { width, fontScale } = useWindowDimensions();
   const password = label === 'Password';
   const [visited, touch] = useState(false);
   const tel = /Phone|phone|Contact number|Emergency/.test(label);
   const otp = /^(OTP|Code)$/.test(label);
   const pin = label.endsWith(' pin') || label === 'Pin';
   const multi = /instructions|Details|Special handling/.test(label);
+  // Let long addresses wrap on native while retaining single-field Done behavior.
+  const wrapAddress =
+    filledStyle &&
+    Platform.OS !== 'web' &&
+    (label.endsWith(' address') || (filled && label === 'Address'));
   const icons: Record<string, typeof Search> = {
     Name: UserRound,
     'Customer name': UserRound,
@@ -321,24 +495,35 @@ export function Input({
     'Delivery address': 'Street, building and area',
     'Pickup instructions': 'Floor, gate or landmark',
     'Delivery instructions': 'Floor, gate or landmark',
-    Weight: 'kg',
-    'Declared value': 'PKR',
-    'COD amount': 'PKR',
+    Weight: '0.00',
+    'Declared value': '0',
+    'COD amount': '0',
     'Search deliveries': 'ID, name or address',
     'Pickup pin': 'Latitude, longitude',
     'Destination pin': 'Latitude, longitude',
     Description: 'What’s in the parcel?',
   };
+  const caption = filled && label === 'Bank' ? 'Bank account number' : label;
   const optional =
     label.endsWith('instructions') || label === 'Special handling';
   return (
     <View style={{ gap: 8 }}>
-      <T size={15} bold>
-        {label}
-        {optional && (
-          <Text style={{ fontWeight: '400', color: c.muted }}> · Optional</Text>
-        )}
-      </T>
+      {delivery ? null : filledStyle ? (
+        <Label kind="caption" strong>
+          {caption}
+          {optional ? ' · Optional' : ''}
+        </Label>
+      ) : (
+        <T size={15} bold>
+          {label}
+          {optional && (
+            <Text style={{ fontWeight: '400', color: c.muted }}>
+              {' '}
+              · Optional
+            </Text>
+          )}
+        </T>
+      )}
       <View
         style={{
           flexDirection: 'row',
@@ -346,43 +531,91 @@ export function Input({
           backgroundColor: c.surface,
           borderRadius: scale.controlRadius,
           borderWidth: 1.5,
-          borderColor: focus ? c.focus : issue ? c.error : c.border,
+          borderColor: focus ? c.focus : issue ? c.error : c.field,
+          ...(delivery && {
+            backgroundColor: ink.surface,
+            borderRadius: size.radius,
+            borderWidth: size.focus,
+            borderColor: focus ? ink.accent : ink.surface,
+          }),
+          ...(filledStyle && {
+            backgroundColor: ink.soft,
+            borderRadius: size.radius,
+            borderWidth: size.focus,
+            borderColor: focus ? ink.accent : issue ? ink.error : ink.edge,
+          }),
         }}
       >
-        {Icon && (
-          <View style={{ paddingStart: 16 }}>
+        {!filledStyle && Icon && (
+          <View
+            aria-hidden
+            importantForAccessibility="no-hide-descendants"
+            style={{ paddingStart: 16 }}
+          >
             <Icon size={20} color={focus ? c.accent : c.muted} />
           </View>
         )}
         <TextInput
-          multiline={multi}
+          editable={editable}
+          onSubmitEditing={onSubmit}
+          multiline={multi || wrapAddress}
+          submitBehavior={wrapAddress ? 'blurAndSubmit' : undefined}
           textAlignVertical={multi ? 'top' : 'center'}
           autoComplete={
-            otp
+            autoComplete ??
+            (label === 'OTP'
               ? 'one-time-code'
               : password
                 ? 'password'
                 : label === 'Email'
                   ? 'email'
-                  : 'off'
+                  : 'off')
           }
           autoCorrect={
-            !(otp || password || tel || pin || amount || label === 'Email')
+            !(
+              label === 'Search deliveries' ||
+              otp ||
+              password ||
+              tel ||
+              pin ||
+              amount ||
+              label === 'Email'
+            )
           }
 
-          placeholder={hints[label]}
-          placeholderTextColor={c.muted}
-          accessibilityLabel={label}
+          returnKeyType={
+            label === 'Search deliveries'
+              ? 'search'
+              : multi
+                ? 'default'
+                : 'done'
+          }
+          placeholder={
+            delivery
+              ? width / fontScale < 310
+                ? 'Search'
+                : 'Search ID, name or address'
+              : filled && width / fontScale < 300
+                ? undefined
+                : hints[label]
+          }
+          accessibilityHint={
+            delivery ? 'Search by ID, name or address' : undefined
+          }
+          placeholderTextColor={filledStyle || delivery ? ink.muted : c.muted}
+          accessibilityLabel={caption}
           secureTextEntry={password && !shown}
           autoCapitalize={/Email|Password/.test(label) ? 'none' : 'sentences'}
           keyboardType={
             /Phone|phone|number|Emergency/.test(label)
               ? 'phone-pad'
-              : /Weight|amount|value|OTP|Code/.test(label)
-                ? 'decimal-pad'
-                : label === 'Email'
-                  ? 'email-address'
-                  : 'default'
+              : otp
+                ? 'number-pad'
+                : /Weight|amount|value/.test(label)
+                  ? 'decimal-pad'
+                  : label === 'Email'
+                    ? 'email-address'
+                    : 'default'
           }
           value={value}
           onChangeText={on}
@@ -401,23 +634,58 @@ export function Input({
               color: c.text,
               backgroundColor: c.surface,
             },
+            delivery && [
+              s.input,
+              {
+                paddingHorizontal: space.md,
+                backgroundColor: ink.surface,
+                color: ink.navy,
+                minHeight: size.target,
+              },
+            ],
+            filledStyle && [
+              s.input,
+              {
+                minHeight: multi ? size.noteHeight : size.target,
+                paddingHorizontal: space.md,
+                backgroundColor: ink.soft,
+                color: ink.navy,
+              },
+            ],
           ]}
         />
-        {label === 'Search deliveries' && !!value && (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Clear search"
-            onPress={() => on('')}
-            style={{
-              width: 48,
-              height: 48,
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <X color={c.muted} size={20} />
-          </Pressable>
+        {amount && (
+          <View style={{ paddingEnd: 16 }}>
+            {filledStyle ? (
+              <Label kind="caption" tone="muted">
+                {label === 'Weight' ? 'kg' : 'PKR'}
+              </Label>
+            ) : (
+              <T bold color={c.muted} size={15}>
+                {label === 'Weight' ? 'kg' : 'PKR'}
+              </T>
+            )}
+          </View>
         )}
+        {editable &&
+          (label === 'Search deliveries' || label === 'Drop-off address') &&
+          !!value && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={
+                label === 'Search deliveries' ? 'Clear search' : 'Clear address'
+              }
+              onPress={() => on('')}
+              style={{
+                width: 48,
+                height: 48,
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <X aria-hidden color={c.muted} size={20} />
+            </Pressable>
+          )}
         {password && (
           <Pressable
             accessibilityRole="button"
@@ -431,9 +699,9 @@ export function Input({
             }}
           >
             {shown ? (
-              <EyeOff color={c.muted} size={20} />
+              <EyeOff aria-hidden color={c.muted} size={20} />
             ) : (
-              <Eye color={c.muted} size={20} />
+              <Eye aria-hidden color={c.muted} size={20} />
             )}
           </Pressable>
         )}
@@ -449,17 +717,42 @@ export function Input({
   );
 }
 export type FormProps = { f: Fields; set: (k: string, v: string) => void };
-export function Form({ labels, f, set }: FormProps & { labels: string[] }) {
+export function Form({
+  labels,
+  f,
+  set,
+  filled,
+  editable,
+  onSubmit,
+  passwordAutoComplete,
+}: FormProps & {
+  labels: string[];
+  filled?: boolean;
+  editable?: boolean;
+  onSubmit?: () => void;
+  passwordAutoComplete?: TextInputProps['autoComplete'];
+}) {
   return (
     <>
-      {labels.map((l) => (
-        <Input key={l} label={l} value={f[l] || ''} on={(v) => set(l, v)} />
+      {labels.map((l, i) => (
+        <Input
+          filled={filled}
+          key={l}
+          label={l}
+          value={f[l] || ''}
+          on={(v) => set(l, v)}
+          editable={editable}
+          onSubmit={i === labels.length - 1 ? onSubmit : undefined}
+          autoComplete={l === 'Password' ? passwordAutoComplete : undefined}
+        />
       ))}
     </>
   );
 }
 export function Select({
   compact = false,
+  filled = false,
+  settingIcon,
   label,
   values,
   value,
@@ -468,21 +761,96 @@ export function Select({
   label: string;
   values: string[];
   compact?: boolean;
+  filled?: boolean;
+  settingIcon?: ReactNode;
   value: string;
   on: (v: string) => void;
 }) {
   const [open, show] = useState(false);
-  const c = useTheme();
+  const c = useTheme(),
+    delivery = useContext(SellerDeliveryStyle),
+    booking = useContext(BookingStyle),
+    ink = useInk();
   return (
     <>
-      <B
-        icon={<ChevronDown size={18} color={c.accent} />}
-        kind={compact ? 'link' : 'outline'}
-        title={label + ' · ' + (value || 'Choose')}
-        on={() => show(true)}
-      />
-      <Sheet open={open} close={() => show(false)}>
-        <H>{label}</H>
+      {settingIcon ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={label + ', ' + (value || 'Choose')}
+          aria-expanded={open}
+          accessibilityState={{ expanded: open }}
+          onPress={() => show(true)}
+          style={({ pressed }) => [
+            s.item,
+            { minHeight: size.button, opacity: pressed ? 0.65 : 1 },
+          ]}
+        >
+          {settingIcon}
+          <View style={s.grow}>
+            <View style={s.between}>
+              <Label strong>{label}</Label>
+              <Label tone="muted">{value}</Label>
+            </View>
+          </View>
+          <ChevronDown size={size.icon} color={ink.muted} />
+        </Pressable>
+      ) : delivery && compact ? (
+        <Pressable
+          accessibilityRole="button"
+          aria-expanded={open}
+          accessibilityState={{ expanded: open }}
+          onPress={() => show(true)}
+          style={({ pressed }) => [
+            s.row,
+            { minHeight: size.target, opacity: pressed ? 0.65 : 1 },
+          ]}
+        >
+          <Label kind="caption" strong tone="body">
+            {label + ' · ' + (value || 'Choose')}
+          </Label>
+          <ChevronDown aria-hidden size={space.lg} color={ink.muted} />
+        </Pressable>
+      ) : booking || filled ? (
+        <View style={s.tight}>
+          <Label kind="caption" strong>
+            {label}
+          </Label>
+          <Pressable
+            accessibilityRole="combobox"
+            accessibilityLabel={label}
+            accessibilityValue={{ text: value || 'Choose' }}
+            aria-expanded={open}
+            accessibilityState={{ expanded: open }}
+            onPress={() => show(true)}
+            style={({ pressed }) => [
+              s.row,
+              {
+                backgroundColor: pressed ? ink.line : ink.soft,
+                borderWidth: 1,
+                borderColor: ink.edge,
+                paddingHorizontal: space.lg,
+                minHeight: size.button,
+                borderRadius: size.radius,
+                paddingVertical: space.sm,
+              },
+            ]}
+          >
+            <View style={s.grow}>
+              <Label>{value || 'Choose'}</Label>
+            </View>
+            <ChevronDown aria-hidden size={size.icon} color={ink.muted} />
+          </Pressable>
+        </View>
+      ) : (
+        <B
+          icon={<ChevronDown size={18} color={c.accent} />}
+          kind={compact ? 'link' : 'outline'}
+          expanded={open}
+          title={label + ' · ' + (value || 'Choose')}
+          on={() => show(true)}
+        />
+      )}
+      <Sheet open={open} close={() => show(false)} title={label}>
         {values.map((x) => (
           <Pressable
             key={x}
@@ -503,9 +871,18 @@ export function Select({
               backgroundColor: value === x || pressed ? c.tint : c.surface,
             })}
           >
-            <T bold={value === x} color={value === x ? c.accent : c.text}>
-              {x}
-            </T>
+            {booking || delivery ? (
+              <Label
+                strong={value === x}
+                tone={value === x ? 'accent' : 'navy'}
+              >
+                {x}
+              </Label>
+            ) : (
+              <T bold={value === x} color={value === x ? c.accent : c.text}>
+                {x}
+              </T>
+            )}
             {value === x && <Tick size={20} color={c.accent} />}
           </Pressable>
         ))}
@@ -514,11 +891,14 @@ export function Select({
   );
 }
 export function Sheet({
+  title,
   children,
   open,
   close,
-}: Children & { open: boolean; close: () => void }) {
+}: Children & { title: string; open: boolean; close: () => void }) {
   const c = useTheme();
+  const booking = useContext(BookingStyle),
+    delivery = useContext(SellerDeliveryStyle);
   const insets = useSafeAreaInsets();
   const [reduce, setReduce] = useState(true);
   React.useEffect(() => {
@@ -554,67 +934,125 @@ export function Sheet({
           justifyContent: 'flex-end',
         }}
       >
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Dismiss"
+        <View
+          importantForAccessibility="no"
+          aria-hidden
           style={StyleSheet.absoluteFill}
-          onPress={close}
+          onStartShouldSetResponder={() => true}
+          onResponderRelease={close}
         />
-        <ScrollView
-          keyboardShouldPersistTaps="handled"
+        <View
+          onAccessibilityEscape={close}
           style={{
-            flexGrow: 0,
-            maxHeight: '85%',
+            maxHeight: '90%',
             width: '100%',
             maxWidth: 640,
             alignSelf: 'center',
             backgroundColor: c.surface,
-            borderTopLeftRadius: 30,
-            borderTopRightRadius: 30,
-          }}
-          contentContainerStyle={{
-            padding: 24,
-            paddingBottom: Math.max(24, insets.bottom + 12),
-            gap: 12,
+            borderTopLeftRadius: booking || delivery ? size.radius : 28,
+            borderTopRightRadius: booking || delivery ? size.radius : 28,
+            overflow: 'hidden',
           }}
         >
           <View
             style={{
-              backgroundColor: c.field,
-              height: 4,
-              width: 40,
-              borderRadius: 4,
-              alignSelf: 'center',
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 12,
+              paddingStart: 20,
+              paddingEnd: 12,
+              paddingVertical: 10,
+              borderBottomWidth: StyleSheet.hairlineWidth,
+              borderColor: c.border,
             }}
-          />
-          {children}
-          <B kind="secondary" title="Close" on={close} />
-        </ScrollView>
+          >
+            <View style={{ flex: 1 }}>
+              {booking || delivery ? (
+                <Label kind="heading">{title}</Label>
+              ) : (
+                <H>{title}</H>
+              )}
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Close"
+              onPress={close}
+              style={({ pressed }) => ({
+                height: 48,
+                width: 48,
+                justifyContent: 'center',
+                alignItems: 'center',
+                borderRadius: 24,
+                backgroundColor: pressed ? c.tint : c.secondary,
+              })}
+            >
+              <X aria-hidden size={21} color={c.text} />
+            </Pressable>
+          </View>
+          <ScrollView
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
+            style={{ flexGrow: 0, flexShrink: 1 }}
+            contentContainerStyle={{
+              padding: 20,
+              paddingBottom: Math.max(24, insets.bottom + 12),
+              gap: 12,
+            }}
+          >
+            {children}
+          </ScrollView>
+        </View>
       </KeyboardAvoidingView>
     </Modal>
   );
 }
 export function Toggle({
   title,
+  settingIcon,
   value,
   on,
 }: {
   title: string;
+  settingIcon?: ReactNode;
   value: boolean;
   on: (v: boolean) => void;
 }) {
   const c = useTheme();
+  const ink = useInk();
+  const control = (
+    <Switch
+      thumbColor={Platform.OS === 'android' ? c.white : undefined}
+      hitSlop={settingIcon ? space.md : 10}
+      accessibilityLabel={title}
+      value={value}
+      onValueChange={on}
+      trackColor={
+        settingIcon
+          ? { false: ink.muted, true: ink.accent }
+          : { false: c.muted, true: c.accent }
+      }
+    />
+  );
+  if (settingIcon)
+    return (
+      <View
+        style={[
+          s.item,
+          s.divider,
+          { minHeight: size.button, borderColor: ink.line },
+        ]}
+      >
+        {settingIcon}
+        <View style={s.grow}>
+          <Label strong>{title}</Label>
+        </View>
+        {control}
+      </View>
+    );
   return (
     <Row>
       <T bold>{title}</T>
-      <Switch
-        thumbColor={Platform.OS === 'android' ? c.white : undefined}
-        hitSlop={10}
-        accessibilityLabel={title}
-        value={value}
-        onValueChange={on}
-        trackColor={{ false: useTheme().muted, true: useTheme().accent }}
-      />
+      {control}
     </Row>
   );
 }
@@ -634,22 +1072,31 @@ export function Card({ j, on }: { j: Job; on: () => void }) {
           </T>
         </Row>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+          <View
+            style={{
+              width: 44,
+              height: 44,
+              borderRadius: 22,
+              backgroundColor: c.tint,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <Package color={c.accent} size={22} />
+          </View>
           <View style={{ flex: 1, gap: 4 }}>
-            <T bold size={20}>
+            <T bold size={19}>
               {j.fields['Customer name']}
             </T>
             <View
               style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}
             >
-              <MapPin size={16} color={c.accent} />
               <Sub>{j.fields['Delivery address']}</Sub>
             </View>
           </View>
           <View
             style={{
-              padding: 10,
-              backgroundColor: c.secondary,
-              borderRadius: 24,
+              paddingVertical: 10,
             }}
           >
             <ChevronRight size={18} color={c.text} />
@@ -679,23 +1126,31 @@ export function Timeline({ j }: { j: Job }) {
   return (
     <Panel>
       <H>Delivery timeline</H>
-      {j.history.map((h, i) => (
-        <View key={i} style={{ flexDirection: 'row', gap: 12 }}>
-          <View style={{ alignItems: 'center', gap: 4 }}>
-            <CheckCircle2
-              size={22}
-              color={i === j.history.length - 1 ? c.accent : c.muted}
-            />
-            {i < j.history.length - 1 && (
-              <View style={{ width: 2, flex: 1, backgroundColor: c.border }} />
-            )}
+      {j.history
+        .slice()
+        .reverse()
+        .map((h, i) => (
+          <View key={i} style={{ flexDirection: 'row', gap: 12 }}>
+            <View style={{ alignItems: 'center', gap: 4 }}>
+              <CheckCircle2 size={22} color={i === 0 ? c.accent : c.muted} />
+              {i < j.history.length - 1 && (
+                <View
+                  style={{ width: 2, flex: 1, backgroundColor: c.border }}
+                />
+              )}
+            </View>
+            <View
+              style={{
+                flex: 1,
+                gap: 4,
+                paddingBottom: i < j.history.length - 1 ? 10 : 0,
+              }}
+            >
+              <T bold={i === 0}>{h.status}</T>
+              <Sub>{date(h.at)}</Sub>
+            </View>
           </View>
-          <View style={{ flex: 1, gap: 4 }}>
-            <T bold={i === j.history.length - 1}>{h.status}</T>
-            <Sub>{date(h.at)}</Sub>
-          </View>
-        </View>
-      ))}
+        ))}
     </Panel>
   );
 }
@@ -735,10 +1190,17 @@ export function Check({
     </Pressable>
   );
 }
-export function Skeleton() {
+export function Skeleton({ label = 'Loading…' }: { label?: string }) {
   const c = useTheme();
   return (
-    <View accessible accessibilityLabel="Loading" style={styles.stack}>
+    <View
+      accessibilityRole="progressbar"
+      accessibilityLabel={label}
+      aria-busy
+      accessibilityState={{ busy: true }}
+      style={styles.stack}
+    >
+      <Sub>{label}</Sub>
       {[85, 60, 75].map((n) => (
         <View
           key={n}

@@ -23,3 +23,7 @@ These paths were drawn for S2C after six ImageGen studies. They contain no raste
 - ../illustrations/handoff.jpg is the optimized 1200 × 800 JPEG welcome scene. Original ImageGen artwork for this project, with fictional people. No stock photos or partner marks. Keep copy outside the art.
 - src/StopMarker.tsx draws 36 × 40 native SVG pins. src/Overview.tsx and src/Summary.tsx draw original route graphics. The latter is a labeled demo schematic. General controls use lucide-react-native under the package's bundled license. Typography uses installed platform fonts.
 - docs/brand/concepts.png is the generated comparison board. sizes.png and adaptive-mask.png are design review evidence. None is shipped in the app. Legacy loose assets in the parent folder remain unreferenced by the redesigned native screens.
+
+## Seller typography
+
+[Plus Jakarta Sans](https://github.com/google/fonts/tree/main/ofl/plusjakartasans) from Google Fonts is bundled under apps/mobile/assets/fonts/PlusJakartaSans with its SIL Open Font License (OFL.txt). The four upright static files were made locally with fontTools from the variable font at weights 400, 500, 600 and 700. Expo Font loads them locally.

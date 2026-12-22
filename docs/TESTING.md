@@ -38,3 +38,35 @@ The mobile preview suite includes two new scenarios in tests/browser.spec.ts cov
 ### Final full app pass · 13 December 2026
 
 On the final code state, `npm run check`, `npm run lint`, `npm run build` and `npm run bundle` passed. `npm run bundle` exported Android and iOS Hermes bundles. All 15 project tests passed with `node --import tsx --test tests/*.test.ts`; `npm test` itself could not start because its `tsx` IPC socket was denied by the environment. Playwright could not start the local web server (`listen EPERM` on port 5173). `npm run doctor` produced no result before being interrupted. ADB likewise could not open its local daemon socket, so no fresh emulator capture was possible. Previous Android workflow screenshots and the earlier 20-check Expo Doctor result remain valid for the earlier code state, not as verification of the last tracking contact-sheet edit.
+
+### Supplemental WebKit review · 13 December 2026
+
+The Mac had Command Line Tools only. Xcode, simctl and an iOS runtime were unavailable. The following evidence covers Expo Web in desktop WebKit with mobile emulation and reduced motion. Native iOS remains unverified.
+
+Reviewed 11 checkpoints at 390 × 844, 375 × 812 and 820 × 1180 using fictional data. Seller light mode covered sign-in, saving and resuming an address, parcel entry, service selection and payment review. Rider dark mode covered sign-in, availability, a masked offer, acceptance and the assigned contact sheet. No horizontal document overflow appeared. See [phone captures](evidence/mobile/polish/webkit.jpg) and [tablet captures](evidence/mobile/polish/webkit-tablet.jpg).
+
+Repeat on an iPhone and iPad or with Xcode and an installed iOS simulator runtime. Verify keyboard avoidance, safe areas, Dynamic Type and VoiceOver.
+
+## Mobile usability and accessibility review
+
+- All 18 Playwright scenarios passed using fictional accounts. The suite exercised required-field feedback and Enter submission at 320 px, password autofill metadata, focus on Close when a sheet opens, Escape dismissal, focus restoration, and accessibility metadata for loading and busy states. Pointer dismissal was also checked. The suite covered both registrations, seller booking and pickup reuse, rider acceptance and decline, theme selection, the empty delivery list and logout.
+- Expo Web sign-in had no horizontal overflow at 320, 390, 430, 800 and 1440 px in light and dark mode. [Browser captures](evidence/mobile/accessibility-review/expo-web.jpg)
+- Android 14 Expo Go used the local S2CReview AVD. Reviewed 320, 390, 430 and 800 dp in both themes. Checks included missing-phone feedback, role controls at 200% text, seller sign-in and the booking pickup form, the offline banner and recovery after toggling Wi-Fi and mobile data, and the dark-mode rider path from availability to a confirmed assignment. The offer displayed COD separately from earnings. The contact sheet opened after acceptance, and the repeat run produced zero raw-text warnings. [Android layouts](evidence/mobile/accessibility-review/android-layouts.jpg) · [Android workflows](evidence/mobile/accessibility-review/android-workflows.jpg)
+- The 15 project tests passed, including concurrent assignment, access to contacts only after confirmation, and COD separation. TypeScript, lint, the workspace builds, and both Hermes exports passed. Verification used an isolated copy with locked dependencies because iCloud had offloaded workspace files.
+- Expo Doctor passed 19 of 20 checks. Its version check expects Expo ~58.1.4, Expo Notifications ~58.1.12, Expo Router ~58.1.1 and React Native Worklets 0.13.3. Confirm those SDK patch upgrades before rerunning Doctor.
+- Expo Go failed during live emulator resizing. Cold launches recovered. Native iOS is pending because simctl is unavailable. Repeat with an iPhone and iPad, hardware keyboards, TalkBack and VoiceOver. Live APIs, financial operations and signed release builds remain outside this development-fixture evidence.
+
+## Expo SDK 58 patch verification
+
+- A clean `npm ci` resolved Expo 58.1.4, Expo Notifications 58.1.12, Expo Router 58.1.1 and React Native Worklets 0.13.3. `npm run doctor` passed 20 of 20 checks. `npx expo install --check` reported current dependencies.
+- TypeScript, lint, 15 project tests, 18 Playwright scenarios, both workspace builds and both Hermes exports passed with the updated lockfile.
+- Expo Web passed seller sign-in and the booking pickup screen at 393 × 659 and 820 × 1180 in both themes. The rider test verified the contact control was absent on the offer and opened the contact sheet after the fixture service confirmed acceptance. All screens fit the viewport width. [WebKit captures](evidence/mobile/accessibility-review/sdk58-webkit.jpg)
+- The host has only Apple Command Line Tools, with no full Xcode installation or iOS Simulator runtime. `xcrun simctl list devices` could not run. Native iPhone and iPad review needs a Mac with Xcode and the iOS Simulator runtime. Once available, verify safe areas, the software keyboard, Dynamic Type, light and dark themes, seller booking, and rider acceptance on both device classes. [Apple Simulator setup](https://developer.apple.com/documentation/safari-developer-tools/adding-additional-simulators)
+
+## App-wide layout and compact regressions
+
+- Checked onboarding, all nine seller and rider tab destinations, seller booking, and rider assignment at 320, 390, 430, 800 and 1440 px in both Expo Web themes. The screens fit their viewports. Contact stops became available only after fixture assignment. [Seller screens](evidence/mobile/app-polish/seller.jpg) · [Rider screens](evidence/mobile/app-polish/rider.jpg) · [Wide layouts](evidence/mobile/app-polish/wide.jpg)
+- The compact Playwright regression checks that the seller's Deliveries heading occupies one line, New delivery is visible, and each rider filter is fully visible with a touch target of at least 48 units. It also activates Completed with the keyboard. The seller booking scenario freezes and advances the fixture clock to observe both searching and confirmed assignment without depending on elapsed host time.
+- Verified compact Deliveries on Android 14 at 320 dp in both themes, including the rider's Completed filter. The rider filters and tab labels also fit at 360 dp with 200% system text. The wider Android navigation review used 390, 430 and 800 dp in both themes. [Compact Android](evidence/mobile/app-polish/compact-android.jpg) · [Wider Android](evidence/mobile/app-polish/android.jpg)
+- The final Playwright run passed all 19 scenarios without retries. TypeScript, lint, all 15 project tests, all 20 Expo Doctor checks, the workspace builds and both platform exports passed.
+- Native iOS remains blocked because the Mac has no Xcode simulator runtime.

@@ -1,4 +1,23 @@
 import {
+  SellerDeliveryStyle,
+  BookingStyle,
+  Label,
+  Surface,
+  useInk,
+  s,
+} from '../src/design';
+import {
+  HomeBar,
+  DeliveryHeader,
+  HomeNav,
+  destinations,
+  riderDestinations,
+  sellerColors,
+  useSellerFonts,
+  space,
+  size,
+} from '../src/sellerDesign';
+import {
   useOperationalLocation,
   useNotificationNavigation,
 } from '../src/native';
@@ -10,7 +29,6 @@ import {
   KeyboardAvoidingView,
   BackHandler,
   Pressable,
-  Text,
   useWindowDimensions,
   useColorScheme,
   AppState,
@@ -23,14 +41,6 @@ import {
   ShieldCheck,
   FileText,
   SlidersHorizontal,
-  Plus,
-  House,
-  Package,
-  Wallet,
-  UserRound,
-  PlusCircle,
-  Banknote,
-  Bell,
 } from 'lucide-react-native';
 import { light, dark } from '../src/theme';
 import { scenarios } from '@s2c/shared';
@@ -45,7 +55,6 @@ import {
   patch,
   reset,
   back,
-  startBooking,
   token,
   field,
 } from '../src/store';
@@ -62,9 +71,10 @@ import {
   Input,
   Radio,
   Skeleton,
+  Notice,
 } from '../src/ui';
 import { Auth } from '../src/Auth';
-import { Booking, BookingAction } from '../src/Booking';
+import { Booking, BookingAction, DraftAction } from '../src/Booking';
 import {
   Home,
   OfferActions,
@@ -89,35 +99,85 @@ export function ErrorBoundary({ retry }: { retry: () => void }) {
     </SafeAreaView>
   );
 }
+const policies = {
+  'Privacy policy': {
+    icon: ShieldCheck,
+    title: 'Your data and location',
+    lines: [
+      'Delivery addresses and contact details are used for fulfilment.',
+      'Riders share location while available or delivering.',
+      'Never submit real identity documents in demo mode.',
+      'You can request deletion in Profile.',
+    ],
+    note: 'Retention and legal disclosures await approval.',
+  },
+  'Terms and conditions': {
+    icon: FileText,
+    title: 'Delivery responsibilities',
+    lines: [
+      'Sellers pay per delivery.',
+      'Riders must verify pickup and handover, safeguard COD and stop safely before using the app.',
+      'Loss or damage is reviewed case by case.',
+    ],
+    note: 'Commercial terms await approval.',
+  },
+};
 function Screen() {
+  const { width, fontScale } = useWindowDimensions();
+  const stackedTitle = width / fontScale < 300;
+  const ink = useInk();
   const policyColor = React.useContext(Theme).accent;
   const { page, data, f } = useApp();
-  if (page === 'Privacy policy')
+  if (page === 'Terms and conditions' || page === 'Privacy policy') {
+    const { icon: Icon, title, lines, note } = policies[page];
+    if (data?.me.role !== 'Seller')
+      return (
+        <Panel>
+          <Icon size={36} color={policyColor} />
+          <H>{title}</H>
+          <T>{lines.join(' ')}</T>
+          <Sub>{note}</Sub>
+        </Panel>
+      );
     return (
-      <Panel>
-        <ShieldCheck size={36} color={policyColor} />
-        <H>Your data and location</H>
-        <T>
-          Delivery addresses and contact details are used for fulfilment. Riders
-          share location while available or delivering. Never submit real
-          identity documents in demo mode. You can request deletion in Profile.
-        </T>
-        <Sub>Retention and legal disclosures await approval.</Sub>
-      </Panel>
+      <Surface>
+        <View style={stackedTitle ? s.stack : [s.row, { gap: space.md }]}>
+          <View
+            style={[
+              s.target,
+              {
+                backgroundColor: ink.tint,
+                borderRadius: size.radius,
+                alignSelf: 'flex-start',
+              },
+            ]}
+          >
+            <Icon size={size.navIcon} color={ink.accent} />
+          </View>
+          <View style={!stackedTitle && s.grow}>
+            <Label
+              kind={stackedTitle ? 'body' : 'heading'}
+              strong={stackedTitle}
+            >
+              {title}
+            </Label>
+          </View>
+        </View>
+        {lines.map((line) => (
+          <Label key={line} tone="body">
+            {line}
+          </Label>
+        ))}
+        <View
+          style={[s.divider, { borderColor: ink.line, paddingTop: space.lg }]}
+        >
+          <Label kind="caption" tone="muted">
+            {note}
+          </Label>
+        </View>
+      </Surface>
     );
-  if (page === 'Terms and conditions')
-    return (
-      <Panel>
-        <FileText size={36} color={policyColor} />
-        <H>Delivery responsibilities</H>
-        <T>
-          Sellers pay per delivery. Riders must verify pickup and handover,
-          safeguard COD and stop safely before using the app. Loss or damage is
-          reviewed case by case.
-        </T>
-        <Sub>Commercial terms await approval.</Sub>
-      </Panel>
-    );
+  }
   if (mock && page === 'Gallery')
     return (
       <Panel>
@@ -159,8 +219,7 @@ function Screen() {
   }
 }
 export default function Root() {
-  const { page, data, id, history, step, error, message, offline, busy } =
-    useApp();
+  const { page, data, id, history, step, error, message, offline } = useApp();
   const seller = data?.me.role === 'Seller',
     mode = data?.me.profile.Theme,
     system = useColorScheme(),
@@ -178,14 +237,47 @@ export default function Root() {
   const delivered =
     page === 'Delivery' &&
     data?.jobs.some((j) => j.id === id && j.status === 'Delivered');
-  const canvas = welcome ? c.surface : c.bg;
+  const [loaded, fontError] = useSellerFonts();
+
+  const palette = sellerColors(c === dark);
+  const booking = seller && page === 'New Delivery';
+  const sellerDetail = seller && page === 'Delivery';
+  const sellerDeliveries = sellerDetail || (seller && page === 'Deliveries');
+  const sellerTab = seller && (page === 'Payments' || page === 'Profile');
+  const accountForm =
+    seller && ['Edit profile', 'Saved pickups', 'Bank details'].includes(page);
+  const helpPage =
+    seller &&
+    (page === 'Notifications' ||
+      page === 'Support' ||
+      page === 'Privacy policy' ||
+      page === 'Terms and conditions');
+  const shortTitle = helpPage && width / fontScale < 240;
+  const pageTitle =
+    shortTitle && page === 'Notifications'
+      ? 'Inbox'
+      : shortTitle && page === 'Terms and conditions'
+        ? 'Terms'
+        : page;
+  const sellerSection =
+    sellerDeliveries || sellerTab || accountForm || helpPage;
+  const narrowForm =
+    booking ||
+    (accountForm && page === 'Bank details') ||
+    (helpPage && page !== 'Support');
+  const designed = home || booking || sellerSection;
+  const canvas = designed ? palette.bg : welcome ? c.surface : c.bg;
   const unread = data?.notices.some((n) => !n.read);
 
+  const scrollError = page === 'New Delivery' ? '' : error;
   useOperationalLocation(data);
   useNotificationNavigation(signed);
   useEffect(() => {
     scroll.current?.scrollTo({ y: 0, animated: false });
-  }, [page, step, error, offer?.id, delivered]);
+  }, [page, step, id, offer?.id, delivered]);
+  useEffect(() => {
+    if (scrollError) scroll.current?.scrollTo({ y: 0, animated: false });
+  }, [scrollError]);
   useEffect(() => {
     const sub =
       Platform.OS === 'android'
@@ -242,330 +334,317 @@ export default function Root() {
       listener.remove();
     };
   }, [signed]);
-  const tabs = seller
-    ? ['Home', 'Deliveries', 'New Delivery', 'Payments', 'Profile']
-    : ['Home', 'Deliveries', 'Earnings', 'Cash', 'Profile'];
-  const icons = seller
-    ? [House, Package, PlusCircle, Wallet, UserRound]
-    : [House, Package, Wallet, Banknote, UserRound];
+  const tabs = seller ? destinations : riderDestinations;
   return (
     <Theme.Provider value={c}>
-      <SafeAreaView style={{ flex: 1, backgroundColor: canvas }}>
-        <StatusBar style={c === dark ? 'light' : 'dark'} />
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={{ flex: 1 }}
-        >
-          {(!network || offline) && (
-            <View
-              accessibilityRole="alert"
-              style={{
-                paddingHorizontal: 16,
-                paddingVertical: 8,
-                backgroundColor: c.error + '14',
-              }}
+      <BookingStyle.Provider value={booking}>
+        <SellerDeliveryStyle.Provider value={sellerSection}>
+          <SafeAreaView style={{ flex: 1, backgroundColor: canvas }}>
+            <StatusBar style={c === dark ? 'light' : 'dark'} />
+            <KeyboardAvoidingView
+              behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+              style={{ flex: 1 }}
             >
-              <T size={15} bold color={c.error}>
-                Offline · Check your connection for updates.
-              </T>
-            </View>
-          )}
-          <View
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 4,
-              width: '100%',
-              paddingTop: 8,
-              paddingHorizontal: width < 360 ? 16 : 20,
-              maxWidth: welcome
-                ? width >= 820
-                  ? 1160
-                  : 580
-                : home
-                  ? 960
-                  : 640,
-              alignSelf: 'center',
-            }}
-          >
-            {!home && !welcome && history.length > 0 && (
-              <Pressable
-                accessibilityLabel="Back"
-                accessibilityRole="button"
-                onPress={back}
-                style={{
-                  width: 48,
-                  height: 48,
-                  alignItems: 'center',
-                  borderRadius: 24,
-                  marginEnd: 8,
-                  backgroundColor: c.surface,
-                  justifyContent: 'center',
-                }}
-              >
-                <ArrowLeft color={c.text} />
-              </Pressable>
-            )}
-            <View style={{ flex: 1 }}>
-              {home || welcome ? (
-                <Logo />
-              ) : (
-                <T size={history.length ? 22 : 29} bold>
-                  {page}
-                </T>
+              {(!network || offline) && (
+                <View
+                  style={{ paddingHorizontal: space.lg, paddingTop: space.sm }}
+                >
+                  <Notice tone={!network ? 'error' : 'info'} compact>
+                    {!network
+                      ? 'Offline · Check your connection for updates.'
+                      : 'Connection interrupted · Reconnecting for updates.'}
+                  </Notice>
+                </View>
               )}
-            </View>
-            {mock && (
-              <Pressable
-                onPress={() => {
-                  show(!tools);
-                  scroll.current?.scrollTo({ y: 0, animated: false });
-                }}
-                accessibilityRole="button"
-                accessibilityLabel="Demo tools · Simulated GPS, dispatch and payments"
-                accessibilityState={{ expanded: tools }}
-                style={{ minHeight: 48, justifyContent: 'center' }}
-              >
+              {booking ||
+              sellerDetail ||
+              sellerTab ||
+              accountForm ||
+              helpPage ? (
+                <View
+                  style={[
+                    s.bar,
+                    {
+                      maxWidth:
+                        !narrowForm && width / fontScale >= size.breakpoint
+                          ? size.max
+                          : size.formWidth,
+                      paddingHorizontal: sellerTab
+                        ? width >= size.breakpoint
+                          ? space.xl
+                          : space.lg
+                        : space.sm,
+                    },
+                  ]}
+                >
+                  {!!history.length && (
+                    <Pressable
+                      accessibilityLabel="Back"
+                      accessibilityRole="button"
+                      onPress={back}
+                      style={s.target}
+                    >
+                      <ArrowLeft size={size.navIcon} color={palette.navy} />
+                    </Pressable>
+                  )}
+                  <View style={s.grow}>
+                    <Label
+                      heading
+                      kind={
+                        sellerTab
+                          ? width / fontScale < 280
+                            ? 'heading'
+                            : 'title'
+                          : width / fontScale < 320
+                            ? 'body'
+                            : 'heading'
+                      }
+                      strong={!sellerTab}
+                    >
+                      {sellerTab || accountForm || helpPage
+                        ? pageTitle
+                        : sellerDetail
+                          ? 'Delivery'
+                          : width / fontScale < 360
+                            ? 'Booking'
+                            : 'New delivery'}
+                    </Label>
+                  </View>
+                  {booking && <DraftAction />}
+                  {mock && (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Demo tools · Simulated GPS, dispatch and payments"
+                      accessibilityState={{ expanded: tools }}
+                      style={[s.target, { marginEnd: size.target }]}
+                      onPress={() => {
+                        show(!tools);
+                        scroll.current?.scrollTo({ y: 0, animated: false });
+                      }}
+                    >
+                      <SlidersHorizontal
+                        size={size.icon}
+                        color={palette.muted}
+                      />
+                    </Pressable>
+                  )}
+                </View>
+              ) : seller && page === 'Deliveries' ? (
+                <DeliveryHeader />
+              ) : home ? (
+                <HomeBar
+                  unread={!!unread}
+                  tools={() => {
+                    show(!tools);
+                    scroll.current?.scrollTo({ y: 0, animated: false });
+                  }}
+                />
+              ) : (
                 <View
                   style={{
-                    alignItems: 'center',
                     flexDirection: 'row',
-                    gap: 7,
-                    backgroundColor: c.secondary,
-                    paddingHorizontal: 12,
-                    paddingVertical: 8,
-                    borderRadius: 20,
+                    alignItems: 'center',
+                    gap: 4,
+                    width: '100%',
+                    paddingTop: 8,
+                    paddingHorizontal: width < 360 ? 16 : 20,
+                    maxWidth: welcome
+                      ? width >= 820
+                        ? 1160
+                        : 580
+                      : home
+                        ? 960
+                        : 640,
+                    alignSelf: 'center',
                   }}
                 >
-                  <SlidersHorizontal size={15} color={c.muted} />
-                  <T size={13} bold color={c.muted}>
-                    Demo
-                  </T>
+                  {!home && !welcome && history.length > 0 && (
+                    <Pressable
+                      accessibilityLabel="Back"
+                      accessibilityRole="button"
+                      onPress={back}
+                      style={{
+                        width: 48,
+                        height: 48,
+                        alignItems: 'center',
+                        borderRadius: 24,
+                        marginEnd: 8,
+                        backgroundColor: c.surface,
+                        justifyContent: 'center',
+                      }}
+                    >
+                      <ArrowLeft color={c.text} />
+                    </Pressable>
+                  )}
+                  <View style={{ flex: 1 }}>
+                    {welcome ? (
+                      <Logo />
+                    ) : (
+                      <T size={history.length ? 22 : 29} bold heading>
+                        {page === 'New Delivery' && width / fontScale < 360
+                          ? 'Booking'
+                          : page}
+                      </T>
+                    )}
+                  </View>
+
+                  {mock && (
+                    <Pressable
+                      onPress={() => {
+                        show(!tools);
+                        scroll.current?.scrollTo({ y: 0, animated: false });
+                      }}
+                      accessibilityRole="button"
+                      accessibilityLabel="Demo tools · Simulated GPS, dispatch and payments"
+                      accessibilityState={{ expanded: tools }}
+                      style={{ minHeight: 48, justifyContent: 'center' }}
+                    >
+                      <View
+                        style={{
+                          alignItems: 'center',
+                          flexDirection: 'row',
+                          gap: 7,
+                          backgroundColor: c.secondary,
+                          paddingHorizontal: 12,
+                          paddingVertical: 8,
+                          borderRadius: 20,
+                        }}
+                      >
+                        <SlidersHorizontal size={15} color={c.muted} />
+                        <T size={13} bold color={c.muted}>
+                          Demo
+                        </T>
+                      </View>
+                    </Pressable>
+                  )}
                 </View>
-              </Pressable>
-            )}
-            {home && (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={
-                  unread ? 'Notifications, unread' : 'Notifications'
-                }
-                onPress={() => go('Notifications')}
-                style={{
-                  width: 48,
-                  height: 48,
-                  borderRadius: 24,
-                  backgroundColor: c.surface,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                <Bell size={23} color={c.text} />
-                {unread && (
-                  <View
-                    style={{
-                      position: 'absolute',
-                      top: 11,
-                      right: 12,
-                      backgroundColor: c.error,
-                      width: 9,
-                      height: 9,
-                      borderRadius: 5,
-                    }}
-                  />
-                )}
-              </Pressable>
-            )}
-          </View>
-          {data?.offer && page !== 'Home' && (
-            <B
-              title="New delivery request · Review"
-              on={() => go('Home', true)}
-            />
-          )}
-          <ScrollView
-            ref={scroll}
-            showsVerticalScrollIndicator={false}
-            keyboardDismissMode="on-drag"
-            keyboardShouldPersistTaps="handled"
-            contentContainerStyle={{
-              padding: width < 360 ? 16 : 20,
-              paddingTop: 12,
-              gap: 16,
-              width: '100%',
-              maxWidth: welcome
-                ? width >= 820
-                  ? 1160
-                  : 580
-                : home
-                  ? 960
-                  : 640,
-              flexGrow: 1,
-              alignSelf: 'center',
-            }}
-          >
-            {tools && (
-              <Panel>
-                <Sub>
-                  Demo mode · GPS, assignments and financial transactions are
-                  simulated.
-                </Sub>
-                <Select
-                  label="Scenario"
-                  values={scenarios}
-                  value={data?.scenario || 'Choose'}
-                  on={(value) =>
-                    run(() => api.call('demo/scenario', { value }), value)
-                  }
+              )}
+              {data?.offer && page !== 'Home' && (
+                <B
+                  title="New delivery request · Review"
+                  on={() => go('Home', true)}
                 />
-                {data?.me.role === 'Rider' && (
-                  <Select
-                    label="Simulate verification"
-                    values={[
-                      'Incomplete',
-                      'Under review',
-                      'Approved',
-                      'Rejected',
-                      'Suspended',
-                    ]}
-                    value={data.me.status}
-                    on={(value) =>
-                      run(() => api.call('demo/scenario', { value }))
+              )}
+              <ScrollView
+                ref={scroll}
+                keyboardDismissMode={
+                  Platform.OS === 'ios' ? 'interactive' : 'on-drag'
+                }
+                keyboardShouldPersistTaps="handled"
+                style={{ flex: 1 }}
+                contentContainerStyle={
+                  designed
+                    ? {
+                        paddingHorizontal:
+                          width >= size.breakpoint ? space.xl : space.lg,
+                        paddingTop: space.sm,
+                        paddingBottom: space.xl,
+                        gap: space.lg,
+                        width: '100%',
+                        maxWidth:
+                          narrowForm ||
+                          (sellerSection && width / fontScale < size.breakpoint)
+                            ? size.formWidth
+                            : size.max,
+                        alignSelf: 'center',
+                      }
+                    : {
+                        padding: width < 360 ? 16 : 20,
+                        paddingTop: 12,
+                        gap: 16,
+                        width: '100%',
+                        maxWidth: welcome
+                          ? width >= 820
+                            ? 1160
+                            : 580
+                          : home
+                            ? 960
+                            : 640,
+                        flexGrow: 1,
+                        alignSelf: 'center',
+                      }
+                }
+              >
+                {tools && (
+                  <Panel>
+                    <Sub>
+                      Demo mode · GPS, assignments and financial transactions
+                      are simulated.
+                    </Sub>
+                    <Select
+                      label="Scenario"
+                      values={scenarios}
+                      value={data?.scenario || 'Choose'}
+                      on={(value) =>
+                        run(() => api.call('demo/scenario', { value }), value)
+                      }
+                    />
+                    {data?.me.role === 'Rider' && (
+                      <Select
+                        label="Simulate verification"
+                        values={[
+                          'Incomplete',
+                          'Under review',
+                          'Approved',
+                          'Rejected',
+                          'Suspended',
+                        ]}
+                        value={data.me.status}
+                        on={(value) =>
+                          run(() => api.call('demo/scenario', { value }))
+                        }
+                      />
+                    )}
+                    <B title="Gallery" on={() => go('Gallery')} />
+                    <Confirm
+                      title="Reset demo"
+                      on={() =>
+                        run(async () => {
+                          await api.call('demo/reset', undefined);
+                          reset();
+                          show(false);
+                        })
+                      }
+                    />
+                  </Panel>
+                )}
+                {(error || message) && page !== 'New Delivery' ? (
+                  <Notice tone={error ? 'error' : 'success'}>
+                    {error || message}
+                  </Notice>
+                ) : null}
+                {restoring || (designed && !loaded && !fontError) ? (
+                  <Skeleton
+                    label={
+                      restoring ? 'Restoring your session…' : 'Loading screen…'
                     }
                   />
+                ) : (
+                  <Screen key={page} />
                 )}
-                <B title="Gallery" on={() => go('Gallery')} />
-                <Confirm
-                  title="Reset demo"
-                  on={() =>
-                    run(async () => {
-                      await api.call('demo/reset', undefined);
-                      reset();
-                      show(false);
-                    })
+                {mock && signed && (
+                  <View style={{ alignItems: 'center' }}>
+                    <T size={12} color={c.muted}>
+                      Demo · Simulated GPS, dispatch and payments
+                    </T>
+                  </View>
+                )}
+              </ScrollView>
+              {page === 'New Delivery' && seller && <BookingAction />}
+              {offer && <OfferActions key={offer.id} />}
+              {page === 'Delivery' && data && <RiderStep />}
+              {data && !offer && tabs.includes(page) && (
+                <HomeNav
+                  rider={!seller}
+                  top={() =>
+                    scroll.current?.scrollTo({ y: 0, animated: false })
                   }
                 />
-              </Panel>
-            )}
-            {error || message ? (
-              <View
-                accessibilityRole="alert"
-                accessibilityLiveRegion="polite"
-                style={{
-                  padding: 16,
-                  borderRadius: 16,
-                  backgroundColor: (error ? c.error : c.success) + '16',
-                }}
-              >
-                <T bold color={error ? c.error : c.success}>
-                  {error || message}
-                </T>
-              </View>
-            ) : null}
-            {restoring ? <Skeleton /> : <Screen key={page} />}
-            {mock && signed && (
-              <View style={{ alignItems: 'center' }}>
-                <T size={12} color={c.muted}>
-                  Demo · Simulated GPS, dispatch and payments
-                </T>
-              </View>
-            )}
-          </ScrollView>
-          {page === 'New Delivery' && seller && <BookingAction />}
-          {offer && <OfferActions key={offer.id} />}
-          {page === 'Delivery' && data && <RiderStep />}
-          {!offer && data && tabs.includes(page) && page !== 'New Delivery' && (
-            <View
-              style={{
-                flexDirection: 'row',
-                backgroundColor: c.surface,
-                borderTopWidth: 1,
-                borderColor: c.border,
-                paddingVertical: 8,
-                borderTopLeftRadius: 24,
-                borderTopRightRadius: 24,
-                justifyContent: 'center',
-              }}
-            >
-              {tabs.map((tab, i) => {
-                const Icon = icons[i],
-                  color = page === tab ? c.accent : c.muted;
-                return (
-                  <Pressable
-                    key={tab}
-                    accessibilityRole="tab"
-                    accessibilityLabel={tab}
-                    accessibilityState={{ selected: page === tab }}
-                    disabled={busy}
-                    onPress={() => {
-                      if (page === tab) {
-                        scroll.current?.scrollTo({ y: 0, animated: false });
-                        return;
-                      }
-                      if (tab === 'New Delivery') startBooking();
-                      else {
-                        patch({ step: 0, f: {}, filter: 'All', query: '' });
-                        go(tab, true);
-                      }
-                    }}
-                    style={{
-                      flex: 1,
-                      minHeight: 52,
-                      maxWidth: 184,
-                      gap: 4,
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                    }}
-                  >
-                    {tab === 'New Delivery' ? (
-                      <View
-                        style={{
-                          padding: 11,
-                          borderRadius: 24,
-                          backgroundColor: c.accent,
-                        }}
-                      >
-                        <Plus size={26} color={c.onAccent} />
-                      </View>
-                    ) : (
-                      <View
-                        style={{
-                          backgroundColor:
-                            page === tab ? c.tint : 'transparent',
-                          borderRadius: 20,
-                          paddingVertical: 4,
-                          overflow: 'hidden',
-                          width: 52,
-                          alignItems: 'center',
-                        }}
-                      >
-                        <Icon
-                          size={22}
-                          strokeWidth={page === tab ? 2.5 : 1.8}
-                          color={color}
-                        />
-                      </View>
-                    )}
-                    {tab !== 'New Delivery' &&
-                      (width / fontScale >= 330 || page === tab) && (
-                        <Text
-                          style={{
-                            fontSize: 12,
-                            fontWeight: page === tab ? '700' : '500',
-                            textAlign: 'center',
-                            color,
-                          }}
-                        >
-                          {tab}
-                        </Text>
-                      )}
-                  </Pressable>
-                );
-              })}
-            </View>
-          )}
-        </KeyboardAvoidingView>
-      </SafeAreaView>
+              )}
+            </KeyboardAvoidingView>
+          </SafeAreaView>
+        </SellerDeliveryStyle.Provider>
+      </BookingStyle.Provider>
     </Theme.Provider>
   );
 }

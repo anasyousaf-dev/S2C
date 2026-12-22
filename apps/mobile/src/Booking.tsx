@@ -1,32 +1,112 @@
 import { TripTypes, Stops } from './TripTools';
 import { City } from './City';
 import { useState, useEffect } from 'react';
-import { ArrowRight } from 'lucide-react-native';
-import PinPicker from './PinPicker';
 import {
-  MapPin,
-  UserRound,
-  Package,
-  Truck,
-  Receipt,
-  LocateFixed,
-  MapPinCheck,
-  ChevronDown,
-  ChevronUp,
+  Bookmark,
+  Check,
+  Timer,
+  Banknote,
+  Pencil,
+  Plus,
 } from 'lucide-react-native';
-import { View, Pressable, Keyboard } from 'react-native';
+import PinPicker from './PinPicker';
+import { MapPinCheck, ChevronDown, ChevronUp } from 'lucide-react-native';
+import { View, Pressable, Keyboard, useWindowDimensions } from 'react-native';
 import { currentPin } from './native';
 import { money, phone, point, date } from '@s2c/shared';
-import { B, Form, Panel, H, Sub, T, Row, Select, useTheme } from './ui';
-import { api, mock, field, patch, useApp, run, required, go } from './store';
+import { Action, Label, s, size, space, Surface, useInk } from './sellerDesign';
+import { Sheet, Form, Notice, Row, Select } from './ui';
+import {
+  saveDraft,
+  api,
+  mock,
+  field,
+  patch,
+  useApp,
+  run,
+  required,
+  go,
+} from './store';
 const groups = [
   ['Pickup address', 'Pickup pin', 'Contact person', 'Contact number'],
   ['Customer name', 'Customer phone', 'Delivery address', 'Destination pin'],
   ['Description', 'Weight', 'Declared value'],
 ];
+export function DraftAction() {
+  const { draft, editingDraft, busy } = useApp();
+  const [open, setOpen] = useState(false);
+  const c = useInk();
+  const replace = !!draft && !editingDraft;
+  return (
+    <>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Save draft"
+        disabled={busy}
+        onPress={() => {
+          Keyboard.dismiss();
+          setOpen(true);
+        }}
+        style={({ pressed }) => ({
+          ...s.target,
+          alignItems: 'center',
+          justifyContent: 'center',
+          opacity: pressed ? 0.5 : 1,
+        })}
+      >
+        <Bookmark color={c.accent} size={size.icon} />
+      </Pressable>
+      <Sheet
+        title={replace ? 'Replace saved draft?' : 'Finish this delivery later?'}
+        open={open}
+        close={() => setOpen(false)}
+      >
+        <Label kind="caption" tone="muted">
+          {replace ? 'This will replace your previous draft. ' : ''}Resume from
+          Home until you sign out or restart the app. You’ll get a fresh quote
+          before payment.
+        </Label>
+        <Action
+          arrow={false}
+          title={replace ? 'Replace draft' : 'Save and exit'}
+          on={saveDraft}
+          disabled={busy}
+        />
+        <Action title="Keep editing" kind="text" on={() => setOpen(false)} />
+      </Sheet>
+    </>
+  );
+}
+
+function OptionalNote({ label }: { label: string }) {
+  const { f } = useApp();
+  const [open, set] = useState(!!f[label]);
+  const c = useInk();
+  if (open) return <Form labels={[label]} f={f} set={field} />;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      onPress={() => set(true)}
+      style={({ pressed }) => ({
+        minHeight: size.target,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: space.sm,
+        opacity: pressed ? 0.6 : 1,
+      })}
+    >
+      <Plus size={size.icon} color={c.accent} />
+      <Label strong tone="accent">
+        Add {label.toLowerCase()}
+      </Label>
+    </Pressable>
+  );
+}
+
 export function Booking() {
+  const { height, fontScale } = useWindowDimensions();
   const { step, f, quote, busy, data } = useApp(),
-    c = useTheme(),
+    c = useInk(),
     pin = step ? 'Destination pin' : 'Pickup pin';
   const sections = [
     'Pickup',
@@ -35,24 +115,43 @@ export function Booking() {
     'Delivery service',
     'Review & pay',
   ];
-  const icons = [MapPin, UserRound, Package, Truck, Receipt];
+
   const options = (label: string, values: string[]) => (
-    <View style={{ gap: 8 }}>
-      <H>{label}</H>
-      <View style={{ flexDirection: 'row', gap: 10 }}>
+    <View style={{ gap: space.sm }}>
+      <Label kind="heading">{label}</Label>
+      <View style={s.row}>
         {values.map((v) => (
           <View style={{ flex: 1 }} key={v}>
-            <B
-              selected={v === f[label]}
-              title={v}
-              kind={v === f[label] ? 'primary' : 'outline'}
-              on={() => {
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={v}
+              accessibilityState={{ selected: v === f[label] }}
+              style={({ pressed }) => [
+                s.target,
+                s.row,
+                {
+                  borderRadius: size.radius,
+                  backgroundColor: pressed
+                    ? c.line
+                    : v === f[label]
+                      ? c.tint
+                      : c.soft,
+                },
+              ]}
+              onPress={() => {
                 if (f[label] !== v) {
                   field(label, v);
+                  if (label === 'Payment' && v === 'Prepaid')
+                    field('COD amount', '');
                   patch({ quote: undefined });
                 }
               }}
-            />
+            >
+              {v === f[label] && <Check size={size.icon} color={c.accent} />}
+              <Label strong tone={v === f[label] ? 'accent' : 'muted'}>
+                {v}
+              </Label>
+            </Pressable>
           </View>
         ))}
       </View>
@@ -72,16 +171,16 @@ export function Booking() {
   const form = (labels: string[]) => <Form labels={labels} f={f} set={field} />;
   return (
     <>
-      <View style={{ gap: 8 }}>
-        <Row>
-          <H>{sections[step]}</H>
-          <Sub>Step {step + 1} of 5</Sub>
-        </Row>
-        <View style={{ flexDirection: 'row', gap: 4 }}>
+      <View style={{ marginBottom: -space.lg }}>
+        <View style={s.between}>
+          <Label kind="title">{sections[step]}</Label>
+          <Label kind="caption" tone="muted">
+            Step {step + 1} of {sections.length}
+          </Label>
+        </View>
+        <View style={[s.row, { gap: space.xs }]}>
           {sections.map((name, i) => {
-            const Icon = icons[i],
-              completed = i < step,
-              current = i === step;
+            const completed = i < step;
             return (
               <Pressable
                 key={name}
@@ -94,7 +193,7 @@ export function Booking() {
                   (completed ? ', completed' : '')
                 }
                 accessibilityState={{
-                  selected: current,
+                  selected: i === step,
                   disabled: busy || !completed,
                 }}
                 disabled={busy || !completed}
@@ -102,78 +201,104 @@ export function Booking() {
                   Keyboard.dismiss();
                   patch({ step: i, error: '' });
                 }}
-                style={({ pressed }) => ({
-                  minHeight: 48,
-                  flex: 1,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  borderRadius: 14,
-                  opacity: pressed ? 0.7 : 1,
-                  backgroundColor: current
-                    ? c.accent
-                    : completed
-                      ? c.tint
-                      : c.secondary,
-                })}
+                style={[
+                  s.grow,
+                  { minHeight: size.target, justifyContent: 'center' },
+                ]}
               >
-                <Icon
-                  size={21}
-                  color={current ? c.onAccent : completed ? c.accent : c.muted}
-                />
+                {({ pressed }) => (
+                  <View
+                    style={{
+                      height: space.xs,
+                      borderRadius: size.radius,
+                      backgroundColor: pressed
+                        ? c.pressed
+                        : i <= step
+                          ? c.accent
+                          : c.line,
+                    }}
+                  />
+                )}
               </Pressable>
             );
           })}
         </View>
       </View>
-      {step === 0 && (
-        <Select
-          label="Saved pickup"
-          values={['Primary', ...(data!.me.pickups || []).map((x) => x.label)]}
-          value={
-            data!.me.pickups?.find((x) => x.address === f['Pickup address'])
-              ?.label ||
-            (data!.me.profile['Pickup address'] === f['Pickup address']
-              ? 'Primary'
-              : 'Custom')
-          }
-          on={(label) => {
-            const selected = data!.me.pickups?.find((x) => x.label === label);
-            field(
-              'Pickup address',
-              selected?.address || data!.me.profile['Pickup address'] || '',
-            );
-            field(pin, selected?.pin || data!.me.profile[pin] || '');
-          }}
-        />
-      )}
       {step < 2 && (
-        <>
+        <Surface>
+          {step === 0 && (
+            <Select
+              label="Saved pickup"
+              values={[
+                'Primary',
+                ...(data!.me.pickups || []).map((x) => x.label),
+              ]}
+              value={
+                data!.me.pickups?.find((x) => x.address === f['Pickup address'])
+                  ?.label ||
+                (data!.me.profile['Pickup address'] === f['Pickup address']
+                  ? 'Primary'
+                  : 'Custom')
+              }
+              on={(label) => {
+                const selected = data!.me.pickups?.find(
+                  (x) => x.label === label,
+                );
+                field(
+                  'Pickup address',
+                  selected?.address || data!.me.profile['Pickup address'] || '',
+                );
+                field(pin, selected?.pin || data!.me.profile[pin] || '');
+              }}
+            />
+          )}
+
           {form([step ? 'Delivery address' : 'Pickup address'])}
           <PinControl key={pin} pin={pin} />
-          <H>{step ? 'Recipient' : 'Pickup contact'}</H>
+        </Surface>
+      )}
+      {step < 2 && (
+        <Surface>
+          <Label kind="heading">{step ? 'Recipient' : 'Pickup contact'}</Label>
           {step === 1 && form(groups[1].slice(0, 2))}
           {!step && form(groups[0].slice(2))}
-          {form([step ? 'Delivery instructions' : 'Pickup instructions'])}
-        </>
+          <OptionalNote
+            key={step}
+            label={step ? 'Delivery instructions' : 'Pickup instructions'}
+          />
+        </Surface>
       )}
       {step === 2 && (
         <>
-          {pick('Category', ['Clothing', 'Documents', 'Accessories', 'Other'])}
-          <Sub>Enter weight in kg and amounts in PKR.</Sub>
-          {form(groups[2])}
-          {options('Payment', ['COD', 'Prepaid'])}
-          {f.Payment === 'COD' && form(['COD amount'])}
-          {form(['Special handling'])}
+          <Surface>
+            {pick('Category', [
+              'Clothing',
+              'Documents',
+              'Accessories',
+              'Other',
+            ])}
+            {form(groups[2])}
+          </Surface>
+          <Surface>
+            {options('Payment', ['COD', 'Prepaid'])}
+            <Label kind="caption" tone="muted">
+              {f.Payment === 'COD'
+                ? 'The rider collects this amount from the customer. You pay the delivery fee separately.'
+                : 'The customer has paid for the parcel. The rider collects no cash.'}
+            </Label>
+            {f.Payment === 'COD' && form(['COD amount'])}
+          </Surface>
+          <OptionalNote label="Special handling" />
         </>
       )}
       {step === 3 && (
         <>
-          <City scene="route" compact />
+          {height / fontScale >= 800 && <City scene="route" compact />}
           <View
             style={{
               backgroundColor: c.surface,
-              paddingHorizontal: 16,
-              borderRadius: 22,
+              paddingHorizontal: space.lg,
+              borderRadius: size.radius,
             }}
           >
             <Stops
@@ -200,35 +325,58 @@ export function Booking() {
           </View>
         </>
       )}
-      {step >= 3 && quote && (
-        <Panel hero>
-          <T size={15} color={c.white}>
-            Delivery fee · {quote.km} km · about {quote.minutes} min
-          </T>
-          <T size={30} color={c.mint} bold>
-            {money(quote.fee)}
-          </T>
-          <T size={15} color={c.white}>
-            Quote valid until {date(quote.expires)}
-          </T>
-          <T color={c.white}>
-            {f.Payment === 'COD'
-              ? 'Collect from customer · ' +
-                money(Math.round(+f['COD amount'] * 100))
-              : 'Prepaid · No cash collection'}
-          </T>
-        </Panel>
+      {step === 4 && quote && (
+        <Surface>
+          <View style={s.between}>
+            <Label strong>You pay for delivery</Label>
+            <Label kind="caption" tone="muted">
+              {f.Service}
+            </Label>
+          </View>
+          <View style={s.tight}>
+            <Label kind="money">{money(quote.fee)}</Label>
+            <Label kind="caption" tone="muted">
+              {quote.km} km · about {quote.minutes} min
+            </Label>
+          </View>
+          <View
+            style={[
+              s.row,
+              s.divider,
+              { paddingTop: space.md, borderColor: c.line },
+            ]}
+          >
+            <Banknote size={size.icon} color={c.navy} />
+            <Label strong>
+              {f.Payment === 'COD'
+                ? 'Collect from customer · ' +
+                  money(Math.round(+f['COD amount'] * 100))
+                : 'Prepaid · No cash collection'}
+            </Label>
+          </View>
+          <View style={s.row}>
+            <Timer size={size.icon} color={c.muted} />
+            <Label kind="caption" tone="muted">
+              Quote valid until {date(quote.expires)}
+            </Label>
+          </View>
+        </Surface>
       )}
       {step === 3 && quote && (
-        <B
-          title="Refresh estimate"
-          kind="link"
-          on={() =>
-            run(async () =>
-              patch({ quote: await api.call('pricing/quote', f) }),
-            )
-          }
-        />
+        <Row>
+          <Label kind="caption" tone="muted">
+            Quote valid until {date(quote.expires)}
+          </Label>
+          <Action
+            title="Refresh estimate"
+            kind="text"
+            on={() =>
+              run(async () =>
+                patch({ quote: await api.call('pricing/quote', f) }),
+              )
+            }
+          />
+        </Row>
       )}
       {step === 4 &&
         [...groups, ['Service', 'Payment method']].map((keys, i) => {
@@ -239,42 +387,46 @@ export function Booking() {
             [],
           ][i];
           return (
-            <Panel key={i}>
+            <Surface key={i}>
               <Row>
-                <T bold color={c.accent}>
-                  {sections[i]}
-                </T>
+                <Label kind="heading">{sections[i]}</Label>
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={'Edit ' + sections[i]}
                   style={{
-                    minWidth: 48,
-                    minHeight: 48,
+                    flexDirection: 'row',
+                    gap: 6,
+                    alignItems: 'center',
+                    minWidth: 60,
+                    minHeight: size.target,
                     justifyContent: 'center',
                   }}
                   disabled={busy}
                   onPress={() => patch({ step: i })}
                 >
-                  <T bold color={c.accent}>
+                  <Pencil color={c.accent} size={16} />
+                  <Label strong tone="accent">
                     Edit
-                  </T>
+                  </Label>
                 </Pressable>
               </Row>
               {[...keys, ...extra]
                 .filter((k) => f[k])
                 .map((k) => (
-                  <Row key={k}>
-                    <Sub>{k}</Sub>
-                    <T>
+                  <View key={k} style={s.between}>
+                    <Label kind="caption" tone="muted">
+                      {k}
+                    </Label>
+                    <Label>
                       {k === 'Declared value'
                         ? money(Math.round(+f[k] * 100))
                         : k === 'Weight'
                           ? f[k] + ' kg'
                           : f[k]}
-                    </T>
-                  </Row>
+                    </Label>
+                  </View>
                 ))}
-            </Panel>
+            </Surface>
           );
         })}
     </>
@@ -283,13 +435,13 @@ export function Booking() {
 
 function PinControl({ pin }: { pin: string }) {
   const { f } = useApp(),
-    c = useTheme(),
+    c = useInk(),
     [editing, edit] = useState(!point(f[pin]));
   const valid = !!point(f[pin]),
     open = editing || !valid,
     End = open ? ChevronUp : ChevronDown;
   return (
-    <View style={{ gap: 12 }}>
+    <View style={{ gap: space.md }}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={open ? 'Pin settings' : 'Edit pin'}
@@ -297,44 +449,37 @@ function PinControl({ pin }: { pin: string }) {
         disabled={!valid}
         onPress={() => edit(!open)}
         style={({ pressed }) => ({
-          minHeight: 52,
-          flexDirection: 'row',
-          gap: 12,
-          alignItems: 'center',
+          ...s.row,
+          minHeight: size.target,
           opacity: pressed ? 0.7 : 1,
-          paddingHorizontal: 16,
-          paddingVertical: 10,
-          backgroundColor: c.tint,
-          borderRadius: 18,
         })}
       >
-        <MapPinCheck size={22} color={c.accent} />
+        <MapPinCheck size={size.icon} color={c.muted} />
         <View style={{ flex: 1 }}>
-          <T color={c.accent} bold>
+          <Label kind="caption" tone="muted">
             {valid
               ? mock
                 ? 'Demo pin set'
                 : 'Location pin set'
               : 'Set a location pin'}
-          </T>
+          </Label>
         </View>
         {valid && (
           <>
-            <T color={c.accent} size={15}>
+            <Label kind="caption" strong tone="accent">
               {open ? 'Done' : 'Edit'}
-            </T>
-            <End color={c.accent} size={18} />
+            </Label>
+            <End color={c.accent} size={size.icon} />
           </>
         )}
       </Pressable>
-      <View style={{ display: open ? 'flex' : 'none', gap: 12 }}>
+      <View style={{ display: open ? 'flex' : 'none', gap: space.md }}>
         <Form labels={[pin]} f={f} set={field} />
         {open && (
           <>
             <PinPicker value={f[pin]} on={(v) => field(pin, v)} />
-            <B
-              kind="outline"
-              icon={<LocateFixed size={18} color={c.accent} />}
+            <Action
+              kind="secondary"
               title="Use current location"
               on={() =>
                 run(async () => {
@@ -355,8 +500,8 @@ function PinControl({ pin }: { pin: string }) {
 }
 
 export function BookingAction() {
-  const { step, f, quote, busy } = useApp(),
-    c = useTheme(),
+  const { step, f, quote, busy, error, editingDraft } = useApp(),
+    c = useInk(),
     pin = step ? 'Destination pin' : 'Pickup pin';
   const [expired, expire] = useState(false);
   useEffect(() => {
@@ -371,13 +516,28 @@ export function BookingAction() {
   function next() {
     Keyboard.dismiss();
     void run(async () => {
-      if (step < 3) required(f, groups[step]);
+      if (step < 3)
+        required(
+          f,
+          step === 1
+            ? [
+                'Delivery address',
+                'Destination pin',
+                'Customer name',
+                'Customer phone',
+              ]
+            : groups[step],
+        );
       if (
         step < 2 &&
         (!phone(f[step ? 'Customer phone' : 'Contact number']) ||
           !point(f[pin]))
       )
-        throw Error('Check the phone and latitude,longitude pin.');
+        throw Error(
+          !point(f[pin])
+            ? 'Set a valid location pin.'
+            : 'Check the ' + (step ? 'customer phone' : 'contact number') + '.',
+        );
       if (step === 2) {
         for (const k of [
           'Weight',
@@ -402,7 +562,14 @@ export function BookingAction() {
           undefined,
           quote.id,
         );
-        patch({ step: 0, id: result.id, f: {} });
+        patch({
+          step: 0,
+          id: result.id,
+          f: {},
+          quote: undefined,
+          editingDraft: false,
+          ...(editingDraft ? { draft: undefined } : {}),
+        });
         go('Home', true);
         go('Delivery');
         return;
@@ -412,6 +579,8 @@ export function BookingAction() {
   }
 
   const stale = step >= 3 && !!quote && expired;
+  const feedback =
+    error || (stale ? 'Quote expired. Refresh to review the new price.' : '');
   const label = stale
     ? 'Refresh quote'
     : step === 4
@@ -424,39 +593,34 @@ export function BookingAction() {
       style={{
         backgroundColor: c.surface,
         borderTopWidth: 1,
-        borderColor: c.border,
+        borderColor: c.line,
       }}
     >
       <View
         style={{
-          maxWidth: 640,
+          maxWidth: size.formWidth,
           width: '100%',
           alignSelf: 'center',
-          paddingHorizontal: 16,
-          paddingVertical: 12,
-          gap: 8,
+          paddingHorizontal: space.lg,
+          paddingVertical: space.sm,
+          gap: space.sm,
         }}
       >
-        {stale ? (
-          <View accessibilityRole="alert">
-            <T color={c.error} bold>
-              Quote expired. Refresh to review the new price.
-            </T>
-          </View>
-        ) : step === 4 && quote ? (
+        {!!feedback && <Notice compact>{feedback}</Notice>}
+        {!stale && step >= 3 && quote ? (
           <Row>
-            <Sub>Delivery fee</Sub>
-            <T bold size={20}>
-              {money(quote.fee)}
-            </T>
+            <Label kind="caption" tone="muted">
+              {step === 3
+                ? quote.km + ' km · about ' + quote.minutes + ' min'
+                : 'Delivery fee'}
+            </Label>
+            <Label kind="heading">{money(quote.fee)}</Label>
           </Row>
         ) : null}
-        <B
+        <Action
           title={label}
           busy={busy}
-          icon={
-            step < 4 ? <ArrowRight color={c.onAccent} size={20} /> : undefined
-          }
+          arrow={step < 4}
           on={
             stale
               ? () =>

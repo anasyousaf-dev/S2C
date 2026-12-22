@@ -30,7 +30,11 @@ export const api = services({
 });
 const initial = {
   page: 'Welcome',
+  draft: undefined as
+    { fields: Fields; step: number; owner: string } | undefined,
+  editingDraft: false,
   filter: 'All',
+  deliveryOrder: 'Newest',
   query: '',
   history: [] as string[],
   f: {} as Fields,
@@ -118,7 +122,31 @@ export const required = (f: Fields, labels: string[]) => {
   const k = labels.find((k) => !f[k]?.trim());
   if (k) throw Error('Enter ' + k.toLowerCase() + '.');
 };
+export function saveDraft() {
+  const { data, f, step, busy } = get();
+  if (busy || data?.me.role !== 'Seller') return;
+  patch({
+    draft: { fields: { ...f }, step: Math.min(step, 3), owner: data.me.id },
+    f: {},
+    step: 0,
+    quote: undefined,
+    editingDraft: false,
+  });
+  go('Home', true);
+}
+export function resumeDraft() {
+  const { draft, data, busy } = get();
+  if (busy || !draft || draft.owner !== data?.me.id) return;
+  patch({
+    editingDraft: true,
+    f: { ...draft.fields },
+    step: draft.step,
+    quote: undefined,
+  });
+  go('New Delivery');
+}
 export function startBooking() {
+  patch({ editingDraft: false });
   const me = get().data!.me;
   patch({
     f: {

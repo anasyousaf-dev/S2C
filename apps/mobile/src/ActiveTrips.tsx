@@ -1,26 +1,20 @@
 import { useState } from 'react';
-import { View, Pressable } from 'react-native';
+import { View, Pressable, useWindowDimensions } from 'react-native';
 import {
   ChevronLeft,
   ChevronRight,
-  ArrowUpRight,
   MapPin,
   Store,
   Truck,
 } from 'lucide-react-native';
 import { Job, stages } from '@s2c/shared';
 import { openJob } from './store';
-import { T, Row, styles, useTheme } from './ui';
+import { Label, Surface, s, size, space, useInk } from './sellerDesign';
 
-export function ActiveTrips({
-  jobs,
-  rider = false,
-}: {
-  jobs: Job[];
-  rider?: boolean;
-}) {
+export function ActiveTrips({ jobs }: { jobs: Job[] }) {
   const [selected, select] = useState<string>();
-  const c = useTheme();
+  const c = useInk(),
+    { width, fontScale } = useWindowDimensions();
   const index = Math.max(
     0,
     jobs.findIndex((job) => job.id === selected),
@@ -36,34 +30,21 @@ export function ActiveTrips({
       ? ['Returning', 'Returned']
       : ['Assigned', 'Pickup', 'On route', 'Delivered'];
   const current = stage === 12 ? 0 : stage >= 8 ? 2 : stage >= 6 ? 1 : 0;
+  const stacked = width / fontScale < 320;
   return (
-    <View
-      style={{
-        backgroundColor: c.navy,
-        borderRadius: 20,
-        paddingHorizontal: 16,
-        paddingTop: 8,
-        paddingBottom: 16,
-        gap: 8,
-      }}
-    >
-      <Row>
-        <View style={[styles.row, { gap: 8, minHeight: 48 }]}>
-          <Truck color={c.mint} size={20} />
-          <T size={15} bold color={c.mint}>
-            {rider ? 'Current delivery' : 'In progress'}
-          </T>
-        </View>
+    <View style={s.stack}>
+      <View style={s.between}>
+        <Label kind="heading">Current delivery</Label>
         {jobs.length > 1 && (
-          <View style={[styles.row, { gap: 0 }]}>
+          <View style={s.row}>
             {[-1, 1].map((dir) => {
               const Icon = dir === 1 ? ChevronRight : ChevronLeft;
               return (
-                <View key={dir} style={[styles.row, { gap: 0 }]}>
+                <View key={dir} style={s.row}>
                   {dir === 1 && (
-                    <T size={14} color={c.white}>
+                    <Label kind="caption">
                       {index + 1} of {jobs.length}
-                    </T>
+                    </Label>
                   )}
                   <Pressable
                     accessibilityRole="button"
@@ -75,63 +56,68 @@ export function ActiveTrips({
                     onPress={() =>
                       select(jobs[(index + dir + jobs.length) % jobs.length].id)
                     }
-                    style={({ pressed }) => ({
-                      width: 48,
-                      height: 48,
-                      justifyContent: 'center',
-                      alignItems: 'center',
-                      backgroundColor: pressed ? c.white + '22' : 'transparent',
-                      borderRadius: 24,
-                    })}
+                    style={({ pressed }) => [
+                      s.target,
+                      {
+                        borderRadius: size.radius,
+                        backgroundColor: pressed ? c.line : c.surface,
+                      },
+                    ]}
                   >
-                    <Icon size={21} color={c.white} />
+                    <Icon size={size.icon} color={c.navy} />
                   </Pressable>
                 </View>
               );
             })}
           </View>
         )}
-      </Row>
+      </View>
       <Pressable
         accessibilityRole="button"
         accessibilityHint="Open tracking and delivery details"
         onPress={() => openJob(job.id)}
-        style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1, gap: 12 })}
+        style={({ pressed }) => ({ opacity: pressed ? 0.75 : 1 })}
       >
-        <View accessibilityLiveRegion="polite" style={{ gap: 4 }}>
-          <T size={23} bold color={c.white}>
-            {job.status}
-          </T>
-          <T color={c.white} size={15}>
-            {job.id} · {job.fields['Customer name']}
-          </T>
-        </View>
-        <View
-          accessible
-          accessibilityLabel={job.status}
-          style={{ flexDirection: 'row', gap: 4 }}
-        >
-          {steps.map((step, i) => (
-            <View
-              key={step}
-              style={{
-                height: 5,
-                flex: 1,
-                borderRadius: 4,
-                backgroundColor: i <= current ? c.mint : c.white + '35',
-              }}
-            />
-          ))}
-        </View>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <Stop size={18} color={c.mint} />
-          <View style={{ flex: 1 }}>
-            <T color={c.white} size={15}>
-              {stop}
-            </T>
+        <Surface>
+          <View style={s.row}>
+            <Truck color={c.navy} size={size.icon} />
+            <View accessibilityLiveRegion="polite" style={s.grow}>
+              <Label strong>{job.status}</Label>
+              <Label kind="caption" tone="muted">
+                {job.id} · {job.fields['Customer name']}
+              </Label>
+            </View>
+            <ChevronRight size={size.icon} color={c.muted} />
           </View>
-          <ArrowUpRight size={21} color={c.mint} />
-        </View>
+          <View
+            style={stacked ? s.tight : [s.row, { alignItems: 'flex-start' }]}
+          >
+            {steps.map((step, i) => (
+              <View key={step} style={stacked ? s.row : [s.grow, s.tight]}>
+                <View
+                  style={[
+                    s.track,
+                    stacked && { flex: 0, width: space.xl },
+                    { backgroundColor: i <= current ? c.accent : c.line },
+                  ]}
+                />
+                <Label
+                  strong={i === current}
+                  kind="caption"
+                  tone={i === current ? 'navy' : 'muted'}
+                >
+                  {step}
+                </Label>
+              </View>
+            ))}
+          </View>
+          <View style={s.row}>
+            <Stop size={size.icon} color={c.muted} />
+            <Label kind="caption" tone="body">
+              {stop}
+            </Label>
+          </View>
+        </Surface>
       </Pressable>
     </View>
   );

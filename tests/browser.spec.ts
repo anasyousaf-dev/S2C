@@ -61,6 +61,8 @@ async function sign(page: Page, role: string) {
   await expect(page.getByText(/Welcome,/)).toBeVisible({ timeout: 10000 });
 }
 test('seller booking', async ({ page }) => {
+  const bookingTime = Date.now();
+  await page.clock.setFixedTime(bookingTime);
   await sign(page, 'Seller');
   await sizes(page, 'seller');
   await page.setViewportSize({ width: 375, height: 812 });
@@ -93,6 +95,7 @@ test('seller booking', async ({ page }) => {
   for (let i = 0; i < 3; i++) await click('Continue');
   await click('Confirm booking & pay');
   await expect(page.getByText('Searching nearby')).toBeVisible();
+  await page.clock.setFixedTime(bookingTime + 5000);
   await expect(
     page.getByText('Rider assigned', { exact: true }).first(),
   ).toBeVisible({ timeout: 8000 });
@@ -115,9 +118,12 @@ test('seller list, enlarged browser text, empty state, dark theme and logout', a
   await page.getByLabel('Search deliveries').fill('not a real order');
   await expect(page.getByText('No deliveries here yet.')).toBeVisible();
   await page.getByRole('tab', { name: 'Profile' }).click();
-  await page.getByText(/Appearance ·/).click();
+  const appearance = page.getByRole('button', {
+    name: /^Appearance, /,
+  });
+  await appearance.click();
   await page.getByText('Dark', { exact: true }).click();
-  await expect(page.getByText('Appearance · Dark')).toBeVisible();
+  await expect(appearance).toHaveAccessibleName('Appearance, Dark');
   await page.screenshot({ path: 'test-results/profile-dark.png' });
   await page.getByText('Log out', { exact: true }).click();
   await expect(page.getByText('Get started')).toBeVisible();
@@ -215,8 +221,9 @@ test('save and reuse a pickup', async ({ page }) => {
   await page.getByText('Save pickup', { exact: true }).click();
   await expect(page.getByText('Location saved')).toBeVisible();
   await page.getByRole('button', { name: 'Back', exact: true }).click();
-  await page.getByRole('tab', { name: 'New Delivery' }).click();
-  await page.getByText(/Saved pickup ·/).click();
+  await page.getByRole('tab', { name: 'Deliveries' }).click();
+  await page.getByRole('button', { name: 'New delivery', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Saved pickup' }).click();
   await page.getByText('Studio', { exact: true }).click();
   await expect(page.getByLabel('Pickup address', { exact: true })).toHaveValue(
     'Township, Lahore',
@@ -271,6 +278,100 @@ test('welcome, roles and mobile password visibility', async ({ page }) => {
     'password',
   );
 });
+test('mobile keyboard sign-in and selection sheet dismissal', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
+  await page.goto('http://localhost:8081');
+  await page.getByRole('button', { name: 'Get started', exact: true }).click();
+  await page
+    .getByRole('button', { name: 'I am a Seller', exact: true })
+    .click();
+  const password = page.getByLabel('Password', { exact: true });
+  await expect(password).toHaveAttribute('autocomplete', 'current-password');
+  await password.press('Enter');
+  await expect(page.getByRole('alert')).toHaveText('Enter phone.');
+  await page.getByRole('button', { name: 'Fill demo account' }).click();
+  await password.press('Enter');
+  await expect(page.getByText(/Welcome,/)).toBeVisible();
+
+  await page.getByRole('tab', { name: 'Deliveries' }).click();
+  const status = page.getByRole('button', {
+    name: 'Status · All',
+    exact: true,
+  });
+  await status.focus();
+  await page.keyboard.press('Enter');
+  const close = page.getByRole('button', { name: 'Close', exact: true });
+  await expect(close).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(close).toHaveCount(0);
+  await expect(status).toBeFocused();
+});
+test('mobile loading indicators expose their busy state', async ({ page }) => {
+  await page.goto('http://localhost:8081');
+  await page.getByRole('button', { name: /Demo tools/ }).click();
+  await page.getByRole('button', { name: 'Gallery', exact: true }).click();
+  await expect(
+    page.getByRole('progressbar', { name: 'Loading…' }),
+  ).toHaveAttribute('aria-busy', 'true');
+  const action = page.getByRole('button', { name: 'Loading', exact: true });
+  await expect(action).toBeDisabled();
+  await expect(action).toHaveAttribute('aria-busy', 'true');
+});
+test('both mobile roles keep labelled tabs and a clear selection at compact widths', async ({
+  page,
+}) => {
+  await sign(page, 'Seller');
+  await page.setViewportSize({ width: 320, height: 660 });
+  const sellerNav = page.getByRole('tablist', { name: 'Seller navigation' });
+  await expect(sellerNav.getByRole('tab')).toHaveCount(4);
+  const payments = sellerNav.getByRole('tab', { name: 'Payments' });
+  await payments.press('Enter');
+  await expect(payments).toHaveAttribute('aria-selected', 'true');
+  await expect(sellerNav.getByRole('tab', { name: 'Home' })).toHaveAttribute(
+    'aria-selected',
+    'false',
+  );
+  await sellerNav.getByRole('tab', { name: 'Deliveries' }).click();
+  const title = page.getByRole('heading', { name: 'Deliveries', exact: true });
+  await expect(title).toBeVisible();
+  expect(
+    await title.evaluate((element) => {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      return range.getClientRects().length;
+    }),
+  ).toBe(1);
+  await expect(
+    page.getByRole('button', { name: 'New delivery', exact: true }),
+  ).toBeInViewport();
+
+  await sign(page, 'Rider');
+  await page.setViewportSize({ width: 320, height: 660 });
+  const riderNav = page.getByRole('tablist', { name: 'Rider navigation' });
+  await expect(riderNav.getByRole('tab')).toHaveCount(5);
+  const cash = riderNav.getByRole('tab', { name: 'Cash' });
+  await cash.press('Enter');
+  await expect(cash).toHaveAttribute('aria-selected', 'true');
+  for (const tab of await riderNav.getByRole('tab').all()) {
+    await expect(tab).toBeInViewport();
+    expect((await tab.boundingBox())?.height).toBeGreaterThanOrEqual(48);
+  }
+  await riderNav.getByRole('tab', { name: 'Deliveries' }).click();
+  for (const name of ['All', 'Active', 'Pending', 'Completed', 'Failed']) {
+    const filter = page.getByRole('button', { name, exact: true });
+    await expect(filter).toBeInViewport({ ratio: 1 });
+    expect((await filter.boundingBox())?.height).toBeGreaterThanOrEqual(48);
+  }
+  const completed = page.getByRole('button', {
+    name: 'Completed',
+    exact: true,
+  });
+  await completed.press('Enter');
+  await expect(completed).toHaveAttribute('aria-pressed', 'true');
+});
 test('admin drawer closes on escape and desktop resize', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('http://localhost:5173');
@@ -295,11 +396,12 @@ test('inspect active trips and switch filters without losing the search', async 
   page,
 }) => {
   await sign(page, 'Seller');
-  await page.getByRole('button', { name: 'Next active delivery' }).click();
-  await expect(page.getByText('2 of 2')).toBeVisible();
-  await page.getByRole('button', { name: 'Previous active delivery' }).click();
-  await expect(page.getByText('1 of 2')).toBeVisible();
-  await page.getByRole('tab', { name: 'Deliveries' }).click();
+  await expect(page.getByText('2 active deliveries')).toBeVisible();
+  await page
+    .getByRole('button', { name: 'View all', exact: true })
+    .first()
+    .click();
+  await expect(page.getByText('2 matching deliveries')).toBeVisible();
   const search = page.getByLabel('Search deliveries', { exact: true });
   await search.fill('8240');
   await page.getByRole('button', { name: 'Active', exact: true }).click();
@@ -322,7 +424,8 @@ test('review settlement details and revisit a completed booking step', async ({
   await expect(
     page.getByText('Failed settlements', { exact: true }),
   ).toHaveCount(0);
-  await page.getByRole('tab', { name: 'New Delivery' }).click();
+  await page.getByRole('tab', { name: 'Deliveries' }).click();
+  await page.getByRole('button', { name: 'New delivery', exact: true }).click();
   const next = page.getByRole('button', { name: 'Continue', exact: true });
   await next.click();
   const customer = page.getByLabel('Customer name', { exact: true });

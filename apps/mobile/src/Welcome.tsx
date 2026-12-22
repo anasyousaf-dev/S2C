@@ -50,7 +50,7 @@ export function Welcome() {
         style={{
           flexGrow: 1,
           ...(wide
-            ? { flex: 1 }
+            ? { flexBasis: 0, flexShrink: 1 }
             : {
                 marginTop: -26,
                 borderTopLeftRadius: 30,
