@@ -21,7 +21,7 @@ module.exports = {
     adaptiveIcon: {
       foregroundImage: './assets/branding/app-icon/foreground.png',
       monochromeImage: './assets/branding/app-icon/mono.png',
-      backgroundColor: '#F97316',
+      backgroundColor: '#0B2133',
     },
   },
   plugins: [
@@ -39,7 +39,7 @@ module.exports = {
     [
       'expo-splash-screen',
       {
-        backgroundColor: '#F97316',
+        backgroundColor: '#0B2133',
         image: './assets/branding/splash/parcel.png',
         imageWidth: 192,
       },

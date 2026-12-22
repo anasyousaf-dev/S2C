@@ -1,3 +1,5 @@
+import lightLogo from '../assets/branding/runtime/light.png';
+import darkLogo from '../assets/branding/runtime/dark.png';
 import React, {
   createContext,
   useContext,
@@ -50,7 +52,7 @@ import {
   Inbox,
   type LucideIcon,
 } from 'lucide-react-native';
-import { light, metrics as scale } from './theme';
+import { dark, light, metrics as scale } from './theme';
 
 export const Theme = createContext(light);
 export const useTheme = () => useContext(Theme);
@@ -91,7 +93,9 @@ export function T({
   semibold = false,
   color,
   align,
+  heading = false,
 }: Children & {
+  heading?: boolean;
   size?: number;
   bold?: boolean;
   semibold?: boolean;
@@ -101,6 +105,7 @@ export function T({
   const c = useTheme();
   return (
     <Text
+      accessibilityRole={heading ? 'header' : undefined}
       style={{
         flexShrink: 1,
         fontSize: size,
@@ -302,18 +307,15 @@ export function BrandMark({ size = 32 }: { size?: number }) {
 export function Logo({ subtitle = true }: { subtitle?: boolean }) {
   const c = useTheme();
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-      <BrandMark size={34} />
-      <View style={{ gap: 1 }}>
-        <T size={20} bold color={c.text}>
-          S2C
-        </T>
-        {subtitle && (
-          <T size={12} color={c.textSecondary}>
-            Lahore, Pakistan
-          </T>
-        )}
-      </View>
+    <View style={{ alignItems: 'flex-start', gap: 2 }}>
+      <Image
+        accessible
+        accessibilityLabel="S2C"
+        source={c === dark ? darkLogo : lightLogo}
+        contentFit="contain"
+        style={{ width: 120, height: 40 }}
+      />
+      {subtitle && <Sub size={12}>Lahore, Pakistan</Sub>}
     </View>
   );
 }
@@ -323,7 +325,8 @@ export function StatusPill({
   toneOverride,
 }: {
   value: string;
-  toneOverride?: 'success' | 'warning' | 'danger' | 'info' | 'black' | 'onPrimary';
+  toneOverride?:
+    'success' | 'warning' | 'danger' | 'info' | 'black' | 'onPrimary';
 }) {
   const c = useTheme();
   const resolved = toneOverride || tone(value);
@@ -449,12 +452,7 @@ export function B({
   title: string;
   on: () => void;
   kind?:
-    | 'primary'
-    | 'secondary'
-    | 'outline'
-    | 'danger'
-    | 'dangerOutline'
-    | 'link';
+    'primary' | 'secondary' | 'outline' | 'danger' | 'dangerOutline' | 'link';
   disabled?: boolean;
   selected?: boolean;
   busy?: boolean;
@@ -468,6 +466,8 @@ export function B({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={title}
+      aria-busy={busy || undefined}
+      aria-pressed={selected}
       accessibilityState={{ disabled: isDisabled, busy, selected }}
       onFocus={() => set(true)}
       onBlur={() => set(false)}
@@ -477,8 +477,13 @@ export function B({
         styles.control,
         {
           borderRadius: scale.controlRadius,
-          opacity: isDisabled && kind !== 'primary' ? 0.5 : pressed && kind !== 'primary' ? 0.78 : 1,
-          minHeight: kind === 'link' ? 40 : 48,
+          opacity:
+            isDisabled && kind !== 'primary'
+              ? 0.5
+              : pressed && kind !== 'primary'
+                ? 0.78
+                : 1,
+          minHeight: 48,
           paddingVertical: kind === 'link' ? 6 : 12,
           paddingHorizontal: kind === 'link' ? 8 : 16,
           backgroundColor:
@@ -493,28 +498,25 @@ export function B({
                 : kind === 'outline' || kind === 'dangerOutline'
                   ? c.card
                   : 'transparent',
-          borderWidth:
-            kind === 'outline' || kind === 'dangerOutline' || focus ? 1 : 0,
+          borderWidth: focus ? 2 : 1,
           borderColor: focus
-            ? c.primary
+            ? kind === 'primary' && !isDisabled
+              ? c.onPrimary
+              : c.focus
             : kind === 'dangerOutline'
               ? c.danger
               : kind === 'outline'
-                ? c.border
+                ? c.inputBorder
                 : 'transparent',
         },
       ]}
     >
-      {busy && (
-        <ActivityIndicator
-          color={kind === 'primary' ? c.onPrimary : c.primaryPressed}
-          size="small"
-        />
-      )}
+      {busy && <ActivityIndicator color={c.primaryPressed} size="small" />}
       {!busy && icon && iconPosition === 'left' && icon}
       <T
         size={14}
         semibold
+        align="center"
         color={
           kind === 'primary'
             ? isDisabled
@@ -619,7 +621,11 @@ export function Input({
   errorText,
   leadingIcon,
   variant = 'default',
+  onSubmit,
+  autoComplete,
 }: {
+  onSubmit?: () => void;
+  autoComplete?: React.ComponentProps<typeof TextInput>['autoComplete'];
   label: string;
   value: string;
   on: (s: string) => void;
@@ -763,15 +769,18 @@ export function Input({
         ) : null}
         <TextInput
           multiline={multi}
+          onSubmitEditing={onSubmit}
+          returnKeyType={onSubmit ? 'go' : undefined}
           textAlignVertical={multi ? 'top' : 'center'}
           autoComplete={
-            otp
+            autoComplete ??
+            (label === 'OTP'
               ? 'one-time-code'
               : password
                 ? 'password'
                 : label === 'Email'
                   ? 'email'
-                  : 'off'
+                  : 'off')
           }
           autoCorrect={
             !(otp || password || tel || pin || amount || label === 'Email')
@@ -1026,10 +1035,7 @@ export function ParcelLabelPreview({
         </T>
         <View style={{ marginTop: 4 }}>
           {paymentMethod === 'COD' ? (
-            <StatusPill
-              value={`COD ${formattedCod}`}
-              toneOverride="black"
-            />
+            <StatusPill value={`COD ${formattedCod}`} toneOverride="black" />
           ) : (
             <StatusPill value="PREPAID" toneOverride="success" />
           )}
@@ -1044,6 +1050,9 @@ export function LoadingState({ rows = 3 }: { rows?: number }) {
   return (
     <View
       accessible
+      accessibilityRole="progressbar"
+      aria-busy
+      accessibilityState={{ busy: true }}
       accessibilityLabel="Loading"
       style={{
         gap: 12,
@@ -1054,12 +1063,13 @@ export function LoadingState({ rows = 3 }: { rows?: number }) {
         borderColor: c.border,
       }}
     >
+      <Sub>Loading…</Sub>
       {Array.from({ length: rows }).map((_, i) => (
         <View
           key={i}
           style={{
             height: 16,
-            width: (`${88 - (i % 3) * 14}%`) as `${number}%`,
+            width: `${88 - (i % 3) * 14}%` as `${number}%`,
             borderRadius: 8,
             backgroundColor: c.primaryTintBg,
           }}
@@ -1327,11 +1337,12 @@ export function Sheet({
           justifyContent: 'flex-end',
         }}
       >
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Dismiss"
+        <View
+          importantForAccessibility="no"
+          aria-hidden
           style={StyleSheet.absoluteFill}
-          onPress={close}
+          onStartShouldSetResponder={() => true}
+          onResponderRelease={close}
         />
         <ScrollView
           keyboardShouldPersistTaps="handled"
@@ -1367,15 +1378,15 @@ export function Sheet({
               alignSelf: 'center',
             }}
           />
-          {children}
           <B kind="outline" title="Close" on={close} />
+          {children}
         </ScrollView>
       </KeyboardAvoidingView>
     </Modal>
   );
 }
 
-// Custom flat orange toggle switch (orange track + crisp white thumb on all platforms)
+// Keep the switch thumb distinct from its track in both themes.
 export function Toggle({
   title,
   value,
@@ -1395,6 +1406,8 @@ export function Toggle({
         accessibilityRole="switch"
         accessibilityLabel={title}
         accessibilityState={{ checked: value }}
+        aria-checked={value}
+        hitSlop={10}
         onPress={() => on(!value)}
         style={{
           width: 50,
@@ -1411,7 +1424,7 @@ export function Toggle({
             width: 22,
             height: 22,
             borderRadius: 999,
-            backgroundColor: c.white,
+            backgroundColor: value ? c.onPrimary : c.white,
           }}
         />
       </Pressable>

@@ -10,7 +10,7 @@ S2C is a same-city parcel delivery platform for Lahore, Pakistan connecting smal
 | `apps/mobile` | Expo React Native app (Seller + Rider) | `http://localhost:8081` (`mobile:web`) |
 | `apps/admin` | Operations & Dispatch Admin Console (Vite + React) | `http://localhost:5173` |
 | `apps/tracking` | Public Customer Parcel Tracking Page (Vite + React) | `http://localhost:5174` |
-| `packages/design-tokens` | Flat orange S2C design system tokens & shared web primitives | — |
+| `packages/design-tokens` | Navy and teal S2C design tokens and shared web controls | — |
 | `packages/shared` | Shared domain types, formatting helpers, and contracts | — |
 
 ## Local Setup
@@ -51,5 +51,7 @@ npm run lint       # ESLint across apps, packages, tests
 npm test           # Unit tests + backend integration tests (runs against s2c_test DB)
 npm run build      # Production builds for admin, tracking, api
 ```
+
+See [the integrated test setup](docs/TESTING.md#integrated-frontend-worktree) for the browser suite and its separate PostgreSQL database.
 
 See [apps/api/README.md](apps/api/README.md) for the complete API endpoint reference, `TEST_MODE` behavior, and environment variables.

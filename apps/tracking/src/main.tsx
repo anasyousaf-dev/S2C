@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { money } from '@s2c/shared';
 import {
+  Appearance,
   Brand,
   Boundary,
   DemoMap,
@@ -114,7 +115,9 @@ function Track() {
           error?: string;
         } & Partial<TrackingResponse>;
         if (!res.ok) {
-          throw new Error(body.error || 'Could not find parcel tracking record.');
+          throw new Error(
+            body.error || 'Could not find parcel tracking record.',
+          );
         }
         setRecord(body as TrackingResponse);
       })
@@ -304,7 +307,9 @@ function Track() {
             }}
           >
             <ShieldCheck size={16} />
-            <p>Pay cash at the doorstep upon handover with your delivery code.</p>
+            <p>
+              Pay cash at the doorstep upon handover with your delivery code.
+            </p>
           </div>
         </section>
       )}
@@ -361,7 +366,10 @@ function App() {
     <main>
       <header className="row">
         <Brand subtitle="Lahore, Pakistan" />
-        <Status value="Live tracking" />
+        <div className="row">
+          <Status value="Live tracking" />
+          <Appearance />
+        </div>
       </header>
 
       <Routes>

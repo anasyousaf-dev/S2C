@@ -31,7 +31,7 @@ export const metrics = {
   reading: 480,
 };
 
-// Warm flat cartographic map palette derived directly from design tokens.
+// Map colors use the shared palette.
 export const city = {
   day: {
     land: day.mapBg,
